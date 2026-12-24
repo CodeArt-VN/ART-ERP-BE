@@ -1,0 +1,8 @@
+bin/
+obj/
+.vs/
+*.user
+logs/
+publish/
+src/Services/ART.ERP.API/appsettings.json
+.local/
