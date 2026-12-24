@@ -1,3 +1,4 @@
+﻿
 Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 18
 VisualStudioVersion = 18.0.11205.157
@@ -12,28 +13,63 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ART.ERP.DAL", "src\Shared\A
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ART.ERP.API", "src\Services\ART.ERP.API\ART.ERP.API.csproj", "{B2C3D4E5-F678-90AB-CDEF-123456789012}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ART.ERP.Gateway", "src\Services\ART.ERP.Gateway\ART.ERP.Gateway.csproj", "{C9480C01-B083-48FF-83F6-17F3DE96BBD9}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
+		Debug|x64 = Debug|x64
+		Debug|x86 = Debug|x86
 		Release|Any CPU = Release|Any CPU
+		Release|x64 = Release|x64
+		Release|x86 = Release|x86
 	EndGlobalSection
 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
 		{A1B2C3D4-E5F6-7890-ABCD-EF1234567890}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{A1B2C3D4-E5F6-7890-ABCD-EF1234567890}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{A1B2C3D4-E5F6-7890-ABCD-EF1234567890}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{A1B2C3D4-E5F6-7890-ABCD-EF1234567890}.Debug|x64.Build.0 = Debug|Any CPU
+		{A1B2C3D4-E5F6-7890-ABCD-EF1234567890}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{A1B2C3D4-E5F6-7890-ABCD-EF1234567890}.Debug|x86.Build.0 = Debug|Any CPU
 		{A1B2C3D4-E5F6-7890-ABCD-EF1234567890}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{A1B2C3D4-E5F6-7890-ABCD-EF1234567890}.Release|Any CPU.Build.0 = Release|Any CPU
+		{A1B2C3D4-E5F6-7890-ABCD-EF1234567890}.Release|x64.ActiveCfg = Release|Any CPU
+		{A1B2C3D4-E5F6-7890-ABCD-EF1234567890}.Release|x64.Build.0 = Release|Any CPU
+		{A1B2C3D4-E5F6-7890-ABCD-EF1234567890}.Release|x86.ActiveCfg = Release|Any CPU
+		{A1B2C3D4-E5F6-7890-ABCD-EF1234567890}.Release|x86.Build.0 = Release|Any CPU
 		{B2C3D4E5-F678-90AB-CDEF-123456789012}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{B2C3D4E5-F678-90AB-CDEF-123456789012}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B2C3D4E5-F678-90AB-CDEF-123456789012}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{B2C3D4E5-F678-90AB-CDEF-123456789012}.Debug|x64.Build.0 = Debug|Any CPU
+		{B2C3D4E5-F678-90AB-CDEF-123456789012}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{B2C3D4E5-F678-90AB-CDEF-123456789012}.Debug|x86.Build.0 = Debug|Any CPU
 		{B2C3D4E5-F678-90AB-CDEF-123456789012}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{B2C3D4E5-F678-90AB-CDEF-123456789012}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B2C3D4E5-F678-90AB-CDEF-123456789012}.Release|x64.ActiveCfg = Release|Any CPU
+		{B2C3D4E5-F678-90AB-CDEF-123456789012}.Release|x64.Build.0 = Release|Any CPU
+		{B2C3D4E5-F678-90AB-CDEF-123456789012}.Release|x86.ActiveCfg = Release|Any CPU
+		{B2C3D4E5-F678-90AB-CDEF-123456789012}.Release|x86.Build.0 = Release|Any CPU
+		{C9480C01-B083-48FF-83F6-17F3DE96BBD9}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{C9480C01-B083-48FF-83F6-17F3DE96BBD9}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{C9480C01-B083-48FF-83F6-17F3DE96BBD9}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{C9480C01-B083-48FF-83F6-17F3DE96BBD9}.Debug|x64.Build.0 = Debug|Any CPU
+		{C9480C01-B083-48FF-83F6-17F3DE96BBD9}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{C9480C01-B083-48FF-83F6-17F3DE96BBD9}.Debug|x86.Build.0 = Debug|Any CPU
+		{C9480C01-B083-48FF-83F6-17F3DE96BBD9}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{C9480C01-B083-48FF-83F6-17F3DE96BBD9}.Release|Any CPU.Build.0 = Release|Any CPU
+		{C9480C01-B083-48FF-83F6-17F3DE96BBD9}.Release|x64.ActiveCfg = Release|Any CPU
+		{C9480C01-B083-48FF-83F6-17F3DE96BBD9}.Release|x64.Build.0 = Release|Any CPU
+		{C9480C01-B083-48FF-83F6-17F3DE96BBD9}.Release|x86.ActiveCfg = Release|Any CPU
+		{C9480C01-B083-48FF-83F6-17F3DE96BBD9}.Release|x86.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
 		{1B2C3D4E-5F67-4890-BCDE-F01234567890} = {0A1B2C3D-4E5F-6789-ABCD-EF0123456789}
 		{2C3D4E5F-6789-40AB-CDEF-012345678901} = {0A1B2C3D-4E5F-6789-ABCD-EF0123456789}
 		{A1B2C3D4-E5F6-7890-ABCD-EF1234567890} = {1B2C3D4E-5F67-4890-BCDE-F01234567890}
 		{B2C3D4E5-F678-90AB-CDEF-123456789012} = {2C3D4E5F-6789-40AB-CDEF-012345678901}
-	EndGlobalSection
-	GlobalSection(SolutionProperties) = preSolution
-		HideSolutionNode = FALSE
+		{C9480C01-B083-48FF-83F6-17F3DE96BBD9} = {2C3D4E5F-6789-40AB-CDEF-012345678901}
 	EndGlobalSection
 EndGlobal

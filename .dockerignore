@@ -1,0 +1,10 @@
+**/bin/
+**/obj/
+**/publish/
+**/.vs/
+artifacts/
+.git/
+.local/
+**/*.user
+src/Services/ART.ERP.API/appsettings.json
+src/Services/ART.ERP.Gateway/appsettings.json

@@ -21,6 +21,7 @@ public sealed class DbPingController : ControllerBase
     {
         var row = await _dataAccess.QueryFirstOrDefaultAsync<DbPingRow>(
             "SELECT 1 AS Value",
+            param: null,
             cancellationToken: cancellationToken);
         return Ok(row);
     }

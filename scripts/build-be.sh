@@ -51,6 +51,7 @@ case "$MODE" in
     echo ">> Build OK"
     echo "   DAL: $BE_ROOT/src/Shared/ART.ERP.DAL/bin/Debug/net11.0/ART.ERP.DAL.dll"
     echo "   API: $BE_ROOT/src/Services/ART.ERP.API/bin/Debug/net11.0/ART.ERP.API.dll"
+    echo "   Gateway: $BE_ROOT/src/Services/ART.ERP.Gateway/bin/Debug/net11.0/ART.ERP.Gateway.dll"
     ;;
   rebuild)
     dotnet clean "$SLN" -c Debug --nologo
@@ -58,6 +59,7 @@ case "$MODE" in
     echo ">> Rebuild OK"
     echo "   DAL: $BE_ROOT/src/Shared/ART.ERP.DAL/bin/Debug/net11.0/ART.ERP.DAL.dll"
     echo "   API: $BE_ROOT/src/Services/ART.ERP.API/bin/Debug/net11.0/ART.ERP.API.dll"
+    echo "   Gateway: $BE_ROOT/src/Services/ART.ERP.Gateway/bin/Debug/net11.0/ART.ERP.Gateway.dll"
     ;;
   prod)
     rm -rf "$PUBLISH_DIR"
