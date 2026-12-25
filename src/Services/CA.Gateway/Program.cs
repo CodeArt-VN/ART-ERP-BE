@@ -1,17 +1,24 @@
 global using System.Security.Cryptography.X509Certificates;
+using CA.Monitor;
 using CA.Gateway;
 using Serilog;
-using Serilog.Formatting.Compact;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.AddCaMonitor("CA.Gateway");
 
-builder.Host.UseSerilog((context, services, configuration) =>
+var corsPolicy = "CA.Gateway";
+builder.Services.AddCors(options =>
 {
-    configuration
-        .ReadFrom.Configuration(context.Configuration)
-        .ReadFrom.Services(services)
-        .Enrich.FromLogContext()
-        .WriteTo.Console(new CompactJsonFormatter());
+    options.AddPolicy(corsPolicy, policy =>
+    {
+        policy.AllowAnyHeader();
+        policy.AllowAnyMethod();
+        policy.SetIsOriginAllowed(origin =>
+        {
+            var allowed = builder.Configuration.GetSection("Gateway:CorsOrigins").Get<string[]>() ?? [];
+            return allowed.Any(o => string.Equals(origin, o, StringComparison.OrdinalIgnoreCase));
+        });
+    });
 });
 
 var routes = builder.Configuration.GetSection("Gateway:NewBeRoutes").Get<string[]>() ?? [];
@@ -57,6 +64,10 @@ if (httpsPort.HasValue)
 }
 
 var app = builder.Build();
+
+app.UseArtErpTraceHeaders();
+
+app.UseCors(corsPolicy);
 
 // Rate limiting middleware (per-IP + per-TenantId)
 app.UseMiddleware<RateLimitMiddleware>();

@@ -1,12 +1,15 @@
 using System.Text;
+using CA.Monitor;
 using CA.TenantManagement.Auth;
 using CA.TenantManagement.Data;
 using CA.TenantManagement.Seed;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.IdentityModel.Tokens;
+using Serilog;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.AddCaMonitor("CA.TenantManagement");
 
 builder.Services.AddControllers().AddJsonOptions(options =>
 {
@@ -88,10 +91,13 @@ builder.Services.AddAuthorization(options =>
 });
 
 var app = builder.Build();
+app.UseArtErpTraceHeaders();
 app.UseCors();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
 app.Run();
+
+Log.CloseAndFlush();
 
 public partial class Program;

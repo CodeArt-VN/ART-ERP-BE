@@ -12,7 +12,8 @@ public sealed class ReverseProxyMiddleware
     private static readonly HashSet<string> HopByHop = new(StringComparer.OrdinalIgnoreCase)
     {
         "Connection", "Keep-Alive", "Proxy-Authenticate", "Proxy-Authorization",
-        "TE", "Trailers", "Transfer-Encoding", "Upgrade", "Host"
+        "TE", "Trailers", "Transfer-Encoding", "Upgrade", "Host",
+        "traceparent", "tracestate", "baggage"
     };
 
     private readonly RequestDelegate _next;
@@ -46,6 +47,26 @@ public sealed class ReverseProxyMiddleware
 
     public async Task InvokeAsync(HttpContext context)
     {
+        // Handle CORS preflight (OPTIONS) before proxying
+        if (HttpMethods.IsOptions(context.Request.Method))
+        {
+            // Build the list of allowed headers from the request
+            var requestedHeaders = context.Request.Headers.TryGetValue("Access-Control-Request-Headers", out var acrHeaders)
+                ? acrHeaders.ToString()
+                : string.Empty;
+
+            context.Response.StatusCode = StatusCodes.Status204NoContent;
+            context.Response.Headers.Append("Access-Control-Allow-Origin", context.Request.Headers["Origin"].ToString());
+            context.Response.Headers.Append("Access-Control-Allow-Methods", context.Request.Headers.TryGetValue("Access-Control-Request-Method", out var m) ? m.ToString() : "GET, POST, PUT, DELETE, OPTIONS");
+            if (!string.IsNullOrWhiteSpace(requestedHeaders))
+            {
+                context.Response.Headers.Append("Access-Control-Allow-Headers", requestedHeaders);
+            }
+            context.Response.Headers.Append("Access-Control-Allow-Credentials", "true");
+            await context.Response.CompleteAsync();
+            return;
+        }
+
         if (context.Request.Path.Equals("/health", StringComparison.OrdinalIgnoreCase)
             && HttpMethods.IsGet(context.Request.Method))
         {
@@ -100,10 +121,13 @@ public sealed class ReverseProxyMiddleware
             request.Headers.TryAddWithoutValidation("TenantId", tenantId);
         }
 
-        // Generate/forward TraceId (X-Trace-Id)
-        var traceId = context.Request.Headers["X-Trace-Id"].FirstOrDefault()
+        // W3C traceparent is injected by OpenTelemetry HttpClient instrumentation.
+        // Keep X-Trace-Id aligned with the current TraceId so logs and Tempo stay joined.
+        var traceId = System.Diagnostics.Activity.Current?.TraceId.ToString()
+            ?? context.Request.Headers["X-Trace-Id"].FirstOrDefault()
             ?? context.TraceIdentifier
             ?? Guid.NewGuid().ToString("N");
+        request.Headers.Remove("X-Trace-Id");
         request.Headers.TryAddWithoutValidation("X-Trace-Id", traceId);
 
         if (context.Request.ContentLength > 0 || context.Request.Headers.ContainsKey("Transfer-Encoding"))
@@ -167,16 +191,7 @@ public sealed class ReverseProxyMiddleware
                 }
             }
 
-            // Forward TraceId back to client
-            if (response.Headers.Contains("X-Trace-Id"))
-            {
-                var respTraceIds = response.Headers.GetValues("X-Trace-Id");
-                var respTraceId = respTraceIds.FirstOrDefault();
-                if (!string.IsNullOrEmpty(respTraceId))
-                {
-                    context.Response.Headers["X-Trace-Id"] = respTraceId;
-                }
-            }
+            context.Response.Headers["X-Trace-Id"] = traceId;
 
             foreach (var header in response.Content.Headers)
             {

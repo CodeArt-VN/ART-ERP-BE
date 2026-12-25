@@ -1,5 +1,6 @@
 using System.Text;
 using System.Threading.RateLimiting;
+using CA.Monitor;
 using CA.Identity.Auth;
 using CA.Identity.Middleware;
 using ART.ERP.DAL;
@@ -7,33 +8,10 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.IdentityModel.Tokens;
-using OpenTelemetry.Metrics;
-using OpenTelemetry.Resources;
-using OpenTelemetry.Trace;
 using Serilog;
-using Serilog.Formatting.Compact;
 
 var builder = WebApplication.CreateBuilder(args);
-
-builder.Host.UseSerilog((context, services, configuration) =>
-{
-    configuration
-        .ReadFrom.Configuration(context.Configuration)
-        .ReadFrom.Services(services)
-        .Enrich.FromLogContext()
-        .WriteTo.Console(new CompactJsonFormatter());
-});
-
-builder.Services.AddOpenTelemetry()
-    .ConfigureResource(resource => resource.AddService("CA.Identity"))
-    .WithTracing(tracing => tracing
-        .AddAspNetCoreInstrumentation()
-        .AddHttpClientInstrumentation()
-        .AddConsoleExporter())
-    .WithMetrics(metrics => metrics
-        .AddAspNetCoreInstrumentation()
-        .AddHttpClientInstrumentation()
-        .AddConsoleExporter());
+builder.AddCaMonitor("CA.Identity");
 
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
@@ -150,6 +128,7 @@ builder.Services.AddRateLimiter(options =>
 
 var app = builder.Build();
 
+app.UseArtErpTraceHeaders();
 app.UseExceptionHandler();
 app.UseHttpsRedirection();
 app.UseMiddleware<RequestResponseLoggingMiddleware>();

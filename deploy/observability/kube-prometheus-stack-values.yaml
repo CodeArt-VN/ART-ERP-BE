@@ -1,5 +1,19 @@
 grafana:
   enabled: true
+  additionalDataSources:
+    - name: Tempo
+      type: tempo
+      uid: tempo
+      access: proxy
+      url: http://tempo.observability.svc.cluster.local:3200
+      jsonData:
+        nodeGraph:
+          enabled: true
+        tracesToLogsV2:
+          datasourceUid: loki
+          filterByTraceID: true
+        serviceMap:
+          datasourceUid: prometheus
 prometheus:
   prometheusSpec:
     serviceMonitorSelectorNilUsesHelmValues: false

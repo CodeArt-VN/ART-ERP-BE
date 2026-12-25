@@ -24,11 +24,15 @@ services:
       Jwt__Issuer: "CA.Identity"
       Jwt__Audience: "ART.ERP.Client"
       Jwt__SecretKey: "${JWT_SECRET_KEY:?Set JWT_SECRET_KEY}"
+      OTEL_SERVICE_NAME: "CA.Identity"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://tempo:4317"
     ports:
       - "5080:8080"
     depends_on:
       db:
         condition: service_healthy
+      tempo:
+        condition: service_started
 
   gateway:
     build:
@@ -38,10 +42,38 @@ services:
       ASPNETCORE_ENVIRONMENT: Development
       Gateway__NewBeBaseUrl: "http://api:8080"
       Gateway__OldBeBaseUrl: "${OLD_BE_BASE_URL:-}"
+      OTEL_SERVICE_NAME: "CA.Gateway"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://tempo:4317"
     ports:
       - "5100:8080"
     depends_on:
       - api
+      - tempo
+
+  tempo:
+    image: grafana/tempo:2.7.2
+    command: ["-config.file=/etc/tempo.yaml"]
+    volumes:
+      - ./deploy/observability/tempo.yaml:/etc/tempo.yaml:ro
+      - erp-tempo:/var/tempo
+    ports:
+      - "3200:3200"
+      - "4317:4317"
+      - "4318:4318"
+
+  grafana:
+    image: grafana/grafana:11.5.2
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: "Admin"
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+    volumes:
+      - ./deploy/observability/grafana-datasources.yaml:/etc/grafana/provisioning/datasources/datasources.yaml:ro
+    ports:
+      - "3000:3000"
+    depends_on:
+      - tempo
 
 volumes:
   erp-sql:
+  erp-tempo:

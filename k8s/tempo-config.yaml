@@ -1,0 +1,40 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: tempo-config
+  namespace: art-erp
+data:
+  config.yaml: |
+    server:
+      http_listen_port: 3200
+
+    distributor:
+      receivers:
+        otlp:
+          protocols:
+            grpc:
+            http:
+
+    storage:
+      trace:
+        backend: local
+        local:
+          path: /tmp/tempo/blocks
+
+    compactor:
+      compaction:
+        block_retention: 168h
+
+    metrics_generator:
+      registry:
+        externalLabels: {}
+      storage:
+        path: /tmp/tempo/generator
+      writers:
+        - backend: local
+          path: /tmp/tempo/generator
+
+    overrides:
+      defaults:
+        metrics_generator:
+          processors: [service-graphs, span-metrics]

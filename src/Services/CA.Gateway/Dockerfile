@@ -2,8 +2,10 @@
 FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 WORKDIR /src
 COPY Directory.Build.props ./
+COPY src/Shared/CA.Monitor/CA.Monitor.csproj src/Shared/CA.Monitor/
 COPY src/Services/CA.Gateway/CA.Gateway.csproj src/Services/CA.Gateway/
 RUN dotnet restore src/Services/CA.Gateway/CA.Gateway.csproj
+COPY src/Shared/CA.Monitor/ src/Shared/CA.Monitor/
 COPY src/Services/CA.Gateway/ src/Services/CA.Gateway/
 RUN dotnet publish src/Services/CA.Gateway/CA.Gateway.csproj -c Release -o /app
 
