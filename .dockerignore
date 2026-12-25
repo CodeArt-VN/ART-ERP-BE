@@ -7,4 +7,4 @@ artifacts/
 .local/
 **/*.user
 src/Services/ART.ERP.API/appsettings.json
-src/Services/ART.ERP.Gateway/appsettings.json
+src/Services/CA.Gateway/appsettings.json

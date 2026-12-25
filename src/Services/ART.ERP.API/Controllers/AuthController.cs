@@ -130,6 +130,40 @@ public sealed class AuthController : ControllerBase
         return NoContent();
     }
 
+    [HttpPost("token")]
+    [AllowAnonymous]
+    public async Task<ActionResult<TokenResponse>> Token(
+        [FromForm] string grant_type,
+        [FromForm] string? username,
+        [FromForm] string? password,
+        CancellationToken cancellationToken)
+    {
+        if (!string.Equals(grant_type, "password", StringComparison.OrdinalIgnoreCase)
+            || string.IsNullOrWhiteSpace(username)
+            || string.IsNullOrEmpty(password))
+        {
+            return UnauthorizedProblem("Missing or invalid credentials.");
+        }
+
+        UserAccount? user;
+        try
+        {
+            user = await _users.FindByUserNameAsync(username.Trim(), cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Token store failed");
+            return Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "Token store unavailable");
+        }
+
+        if (user is null || !PasswordHasher.Verify(password, user.PasswordHash))
+        {
+            return UnauthorizedProblem("Invalid user name or password.");
+        }
+
+        return Ok(IssueTokens(user));
+    }
+
     private TokenResponse IssueTokens(UserAccount user)
     {
         var access = _jwt.CreateAccessToken(user);

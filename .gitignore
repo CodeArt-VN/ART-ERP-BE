@@ -5,6 +5,8 @@ obj/
 logs/
 publish/
 src/Services/ART.ERP.API/appsettings.json
-src/Services/ART.ERP.Gateway/appsettings.json
+src/Services/CA.Gateway/appsettings.json
+src/Services/ART.ERP.TenantManagement/appsettings.json
+src/Services/ART.ERP.TenantManagement/appsettings.Development.json
 artifacts/
 .local/

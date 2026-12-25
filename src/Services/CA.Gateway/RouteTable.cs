@@ -1,17 +1,20 @@
-namespace ART.ERP.Gateway;
+namespace CA.Gateway;
 
 /// <summary>
 /// Matches method + path against the new-BE route list. Everything else goes to the old BE.
+/// Supports domain-based routing override.
 /// </summary>
 public sealed class RouteTable
 {
     private readonly HashSet<string> _exact;
     private readonly List<(string Method, string Prefix)> _prefixes;
+    private readonly Dictionary<string, bool> _domainRoutes;
 
-    public RouteTable(IEnumerable<string> routes)
+    public RouteTable(IEnumerable<string> routes, Dictionary<string, bool>? domainRoutes = null)
     {
         _exact = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         _prefixes = [];
+        _domainRoutes = domainRoutes ?? new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var raw in routes)
         {
@@ -39,8 +42,18 @@ public sealed class RouteTable
         }
     }
 
-    public bool IsNewBe(string method, PathString path)
+    public bool IsNewBe(string method, PathString path, string? host = null)
     {
+        // Domain-based routing override
+        if (!string.IsNullOrEmpty(host) && _domainRoutes.TryGetValue(host, out var forceNew))
+        {
+            if (forceNew)
+            {
+                return true;
+            }
+            return false;
+        }
+
         var normalized = NormalizePath(path.Value ?? "/");
         var key = method.ToUpperInvariant() + " " + normalized;
         if (_exact.Contains(key))

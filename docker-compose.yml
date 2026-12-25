@@ -33,7 +33,7 @@ services:
   gateway:
     build:
       context: .
-      dockerfile: src/Services/ART.ERP.Gateway/Dockerfile
+      dockerfile: src/Services/CA.Gateway/Dockerfile
     environment:
       ASPNETCORE_ENVIRONMENT: Development
       Gateway__NewBeBaseUrl: "http://api:8080"

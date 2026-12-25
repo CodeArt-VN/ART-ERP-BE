@@ -1,9 +1,11 @@
 using System.Net.Http.Headers;
+using System.Security.Cryptography.X509Certificates;
 
-namespace ART.ERP.Gateway;
+namespace CA.Gateway;
 
 /// <summary>
 /// Forwards the current request to the selected upstream and copies the response back.
+/// Adds TenantId + TraceId headers before proxying.
 /// </summary>
 public sealed class ReverseProxyMiddleware
 {
@@ -16,6 +18,7 @@ public sealed class ReverseProxyMiddleware
     private readonly RequestDelegate _next;
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly RouteTable _routes;
+    private readonly ITenantLocator _tenantLocator;
     private readonly string _newBeBaseUrl;
     private readonly string _oldBeBaseUrl;
     private readonly ILogger<ReverseProxyMiddleware> _logger;
@@ -24,12 +27,14 @@ public sealed class ReverseProxyMiddleware
         RequestDelegate next,
         IHttpClientFactory httpClientFactory,
         RouteTable routes,
+        ITenantLocator tenantLocator,
         IConfiguration configuration,
         ILogger<ReverseProxyMiddleware> logger)
     {
         _next = next;
         _httpClientFactory = httpClientFactory;
         _routes = routes;
+        _tenantLocator = tenantLocator;
         _logger = logger;
         _newBeBaseUrl = (configuration["Gateway:NewBeBaseUrl"] ?? string.Empty).TrimEnd('/');
         _oldBeBaseUrl = (configuration["Gateway:OldBeBaseUrl"] ?? string.Empty).TrimEnd('/');
@@ -55,7 +60,8 @@ public sealed class ReverseProxyMiddleware
             return;
         }
 
-        var useNew = _routes.IsNewBe(context.Request.Method, context.Request.Path);
+        var host = context.Request.Headers.Host.ToString();
+        var useNew = _routes.IsNewBe(context.Request.Method, context.Request.Path, host);
         var baseUrl = useNew ? _newBeBaseUrl : _oldBeBaseUrl;
         if (string.IsNullOrWhiteSpace(baseUrl))
         {
@@ -69,6 +75,36 @@ public sealed class ReverseProxyMiddleware
 
         var target = baseUrl + context.Request.Path + context.Request.QueryString;
         using var request = new HttpRequestMessage(new HttpMethod(context.Request.Method), target);
+
+        // Forward TenantId (header or fallback to hostname-based lookup)
+        var tenantId = context.Request.Headers["TenantId"].FirstOrDefault();
+        if (string.IsNullOrEmpty(tenantId))
+        {
+            try
+            {
+                var resolved = await _tenantLocator.ResolveAsync(host);
+                if (resolved.HasValue)
+                {
+                    tenantId = resolved.Value.ToString();
+                    _logger.LogInformation("Resolved tenant {TenantId} from host {Host}", resolved, host);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to resolve tenant for host {Host}", host);
+            }
+        }
+
+        if (!string.IsNullOrEmpty(tenantId))
+        {
+            request.Headers.TryAddWithoutValidation("TenantId", tenantId);
+        }
+
+        // Generate/forward TraceId (X-Trace-Id)
+        var traceId = context.Request.Headers["X-Trace-Id"].FirstOrDefault()
+            ?? context.TraceIdentifier
+            ?? Guid.NewGuid().ToString("N");
+        request.Headers.TryAddWithoutValidation("X-Trace-Id", traceId);
 
         if (context.Request.ContentLength > 0 || context.Request.Headers.ContainsKey("Transfer-Encoding"))
         {
@@ -85,6 +121,10 @@ public sealed class ReverseProxyMiddleware
             {
                 continue;
             }
+
+            // Skip TenantId and TraceId (already added above)
+            if (string.Equals(header.Key, "TenantId", StringComparison.OrdinalIgnoreCase)) continue;
+            if (string.Equals(header.Key, "X-Trace-Id", StringComparison.OrdinalIgnoreCase)) continue;
 
             if (!request.Headers.TryAddWithoutValidation(header.Key, header.Value.ToArray()))
             {
@@ -114,9 +154,27 @@ public sealed class ReverseProxyMiddleware
             context.Response.StatusCode = (int)response.StatusCode;
             foreach (var header in response.Headers)
             {
-                if (!HopByHop.Contains(header.Key))
+                if (string.Equals(header.Key, "access-control-allow-origin", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(header.Key, "access-control-allow-credentials", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(header.Key, "access-control-allow-headers", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(header.Key, "access-control-allow-methods", StringComparison.OrdinalIgnoreCase))
                 {
                     context.Response.Headers[header.Key] = header.Value.ToArray();
+                }
+                else if (!HopByHop.Contains(header.Key))
+                {
+                    context.Response.Headers[header.Key] = header.Value.ToArray();
+                }
+            }
+
+            // Forward TraceId back to client
+            if (response.Headers.Contains("X-Trace-Id"))
+            {
+                var respTraceIds = response.Headers.GetValues("X-Trace-Id");
+                var respTraceId = respTraceIds.FirstOrDefault();
+                if (!string.IsNullOrEmpty(respTraceId))
+                {
+                    context.Response.Headers["X-Trace-Id"] = respTraceId;
                 }
             }
 

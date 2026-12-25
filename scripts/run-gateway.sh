@@ -7,7 +7,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BE_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-GW_CSPROJ="$BE_ROOT/src/Services/ART.ERP.Gateway/ART.ERP.Gateway.csproj"
+GW_CSPROJ="$BE_ROOT/src/Services/CA.Gateway/CA.Gateway.csproj"
 GW_URL="${ART_ERP_GW_URL:-http://127.0.0.1:5100}"
 HEALTH_URL="${GW_URL%/}/health"
 
@@ -46,7 +46,7 @@ if ! command -v dotnet >/dev/null 2>&1; then
   exit 1
 fi
 
-GW_DIR="$BE_ROOT/src/Services/ART.ERP.Gateway"
+GW_DIR="$BE_ROOT/src/Services/CA.Gateway"
 if [[ ! -f "$GW_DIR/appsettings.json" ]]; then
   if [[ ! -f "$GW_DIR/appsettings.Sample.json" ]]; then
     echo "Missing appsettings.json and appsettings.Sample.json" >&2
