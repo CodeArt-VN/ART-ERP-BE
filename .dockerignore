@@ -6,5 +6,5 @@ artifacts/
 .git/
 .local/
 **/*.user
-src/Services/ART.ERP.API/appsettings.json
+src/Services/CA.Identity/appsettings.json
 src/Services/CA.Gateway/appsettings.json

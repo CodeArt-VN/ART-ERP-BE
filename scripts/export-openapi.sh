@@ -8,7 +8,7 @@ BE_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 OUT_DIR="$BE_ROOT/artifacts/openapi"
 PARTNER="$OUT_DIR/openapi-partner.json"
 
-API_DIR="$BE_ROOT/src/Services/ART.ERP.API"
+API_DIR="$BE_ROOT/src/Services/CA.Identity"
 if [[ ! -f "$API_DIR/appsettings.json" ]]; then
   cp "$API_DIR/appsettings.Sample.json" "$API_DIR/appsettings.json"
   echo ">> Created appsettings.json from sample for OpenAPI generation"
@@ -19,7 +19,7 @@ fi
 mkdir -p "$OUT_DIR"
 
 FULL=""
-for candidate in "$OUT_DIR/ART.ERP.API.json" "$OUT_DIR/openapi.json" "$BE_ROOT/src/Services/ART.ERP.API/ART.ERP.API.json"; do
+for candidate in "$OUT_DIR/CA.Identity.json" "$OUT_DIR/openapi.json" "$BE_ROOT/src/Services/CA.Identity/CA.Identity.json"; do
   if [[ -f "$candidate" ]]; then
     FULL="$candidate"
     break
@@ -45,7 +45,7 @@ for path, item in paths.items():
         kept[path] = item
 doc["paths"] = kept
 doc["info"] = dict(doc.get("info") or {})
-doc["info"]["title"] = (doc["info"].get("title") or "ART.ERP.API") + " Partner"
+doc["info"]["title"] = (doc["info"].get("title") or "CA.Identity") + " Partner"
 open(dest, "w", encoding="utf-8").write(json.dumps(doc, indent=2, ensure_ascii=False) + "\n")
 print(f"full={src}")
 print(f"partner={dest} paths={len(kept)}")

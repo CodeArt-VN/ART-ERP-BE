@@ -11,11 +11,11 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Services", "Services", "{2C
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ART.ERP.DAL", "src\Shared\ART.ERP.DAL\ART.ERP.DAL.csproj", "{A1B2C3D4-E5F6-7890-ABCD-EF1234567890}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ART.ERP.API", "src\Services\ART.ERP.API\ART.ERP.API.csproj", "{B2C3D4E5-F678-90AB-CDEF-123456789012}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CA.Identity", "src\Services\CA.Identity\CA.Identity.csproj", "{B2C3D4E5-F678-90AB-CDEF-123456789012}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CA.Gateway", "src\Services\CA.Gateway\CA.Gateway.csproj", "{C9480C01-B083-48FF-83F6-17F3DE96BBD9}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ART.ERP.TenantManagement", "src\Services\ART.ERP.TenantManagement\ART.ERP.TenantManagement.csproj", "{FF6BD17B-B8AA-40BF-99FD-84BDA88A3C29}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CA.TenantManagement", "src\Services\CA.TenantManagement\CA.TenantManagement.csproj", "{FF6BD17B-B8AA-40BF-99FD-84BDA88A3C29}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution

@@ -10,7 +10,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BE_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 SLN="$BE_ROOT/ART.ERP.sln"
-API_CSPROJ="$BE_ROOT/src/Services/ART.ERP.API/ART.ERP.API.csproj"
+API_CSPROJ="$BE_ROOT/src/Services/CA.Identity/CA.Identity.csproj"
 PUBLISH_DIR="$BE_ROOT/publish"
 
 MODE="${1:-build}"
@@ -50,7 +50,7 @@ case "$MODE" in
     dotnet build "$SLN" -c Debug --nologo
     echo ">> Build OK"
     echo "   DAL: $BE_ROOT/src/Shared/ART.ERP.DAL/bin/Debug/net11.0/ART.ERP.DAL.dll"
-    echo "   API: $BE_ROOT/src/Services/ART.ERP.API/bin/Debug/net11.0/ART.ERP.API.dll"
+    echo "   Identity: $BE_ROOT/src/Services/CA.Identity/bin/Debug/net11.0/CA.Identity.dll"
     echo "   Gateway: $BE_ROOT/src/Services/CA.Gateway/bin/Debug/net11.0/CA.Gateway.dll"
     ;;
   rebuild)
@@ -58,7 +58,7 @@ case "$MODE" in
     dotnet build "$SLN" -c Debug --no-incremental --nologo
     echo ">> Rebuild OK"
     echo "   DAL: $BE_ROOT/src/Shared/ART.ERP.DAL/bin/Debug/net11.0/ART.ERP.DAL.dll"
-    echo "   API: $BE_ROOT/src/Services/ART.ERP.API/bin/Debug/net11.0/ART.ERP.API.dll"
+    echo "   Identity: $BE_ROOT/src/Services/CA.Identity/bin/Debug/net11.0/CA.Identity.dll"
     echo "   Gateway: $BE_ROOT/src/Services/CA.Gateway/bin/Debug/net11.0/CA.Gateway.dll"
     ;;
   prod)

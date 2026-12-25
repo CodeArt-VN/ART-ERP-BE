@@ -7,7 +7,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BE_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-API_CSPROJ="$BE_ROOT/src/Services/ART.ERP.API/ART.ERP.API.csproj"
+API_CSPROJ="$BE_ROOT/src/Services/CA.Identity/CA.Identity.csproj"
 BE_URL="${ART_ERP_BE_URL:-http://127.0.0.1:5080}"
 HEALTH_URL="${BE_URL%/}/health"
 
@@ -58,7 +58,7 @@ if probe; then
   exit 0
 fi
 
-API_DIR="$BE_ROOT/src/Services/ART.ERP.API"
+API_DIR="$BE_ROOT/src/Services/CA.Identity"
 if [[ ! -f "$API_DIR/appsettings.json" ]]; then
   if [[ ! -f "$API_DIR/appsettings.Sample.json" ]]; then
     echo "Missing appsettings.json and appsettings.Sample.json" >&2
@@ -70,5 +70,5 @@ fi
 
 echo ">> Starting ART-ERP-BE  $BE_URL"
 echo ">> SDK=$(dotnet --version)"
-cd "$BE_ROOT/src/Services/ART.ERP.API"
+cd "$BE_ROOT/src/Services/CA.Identity"
 exec dotnet run --project "$API_CSPROJ" --launch-profile http
