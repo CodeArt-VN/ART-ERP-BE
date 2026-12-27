@@ -3,45 +3,63 @@ using System.Text.Json;
 namespace CA.Gateway;
 
 /// <summary>
-/// Matches method + path against the aggregated OpenAPI catalog.
+/// Matches method + path against routes loaded from the per-service OpenAPI documents.
 /// A hit selects the owning new-BE service; everything else goes to the old BE.
 /// </summary>
-public sealed class RouteTable : IDisposable
+public sealed class RouteTable
 {
     private static readonly HashSet<string> HttpMethods = new(StringComparer.OrdinalIgnoreCase)
     {
         "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"
     };
 
+    private static readonly JsonDocumentOptions ParseOptions = new()
+    {
+        CommentHandling = JsonCommentHandling.Skip,
+        AllowTrailingCommas = true
+    };
+
     private readonly List<RouteEntry> _routes;
-    private readonly CancellationTokenSource _cts = new();
 
     private RouteTable(List<RouteEntry> routes)
     {
         _routes = routes;
     }
 
+    /// <summary>
+    /// Gets the number of routes held in memory.
+    /// </summary>
     public int Count => _routes.Count;
 
     /// <summary>
-    /// Load RouteTable from a pre-merged OpenAPI JSON string (cached in memory).
+    /// Gets the distinct service names referenced by the loaded routes.
     /// </summary>
-    public static RouteTable Load(string openApiJson)
+    public IEnumerable<string> Services => _routes.Select(route => route.Service).Distinct(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Loads routes from each OpenAPI JSON file into memory.
+    /// </summary>
+    /// <param name="openApiFiles">Paths of the per-service OpenAPI JSON files.</param>
+    /// <returns>A route table containing the routes from all files.</returns>
+    public static RouteTable Load(IReadOnlyList<string> openApiFiles)
     {
-        if (string.IsNullOrWhiteSpace(openApiJson))
+        if (openApiFiles.Count == 0)
             throw new InvalidOperationException("OpenAPI catalog is empty.");
 
-        using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(openApiJson));
-        using var doc = JsonDocument.Parse(stream, new JsonDocumentOptions
+        var routes = new List<RouteEntry>();
+        foreach (var file in openApiFiles)
         {
-            CommentHandling = JsonCommentHandling.Skip,
-            AllowTrailingCommas = true
-        });
+            using var stream = File.OpenRead(file);
+            using var doc = JsonDocument.Parse(stream, ParseOptions);
 
-        if (!doc.RootElement.TryGetProperty("paths", out var paths) || paths.ValueKind != JsonValueKind.Object)
-            throw new InvalidOperationException("OpenAPI catalog has no paths.");
+            if (doc.RootElement.ValueKind != JsonValueKind.Object
+                || !doc.RootElement.TryGetProperty("paths", out var paths)
+                || paths.ValueKind != JsonValueKind.Object)
+                throw new InvalidOperationException($"OpenAPI document has no paths: {file}");
 
-        var routes = ParseRoutes(doc.RootElement);
+            routes.AddRange(ParseRoutes(doc.RootElement));
+        }
+
         if (routes.Count == 0)
             throw new InvalidOperationException("OpenAPI catalog has no routable paths.");
 
@@ -49,44 +67,28 @@ public sealed class RouteTable : IDisposable
     }
 
     /// <summary>
-    /// Refresh routes from a new OpenAPI JSON string without disposing the instance.
+    /// Finds the most specific route for the given HTTP method and path.
     /// </summary>
-    public void Refresh(string openApiJson)
-    {
-        var routes = ParseRoutes(JsonDocument.Parse(openApiJson, new JsonDocumentOptions
-        {
-            CommentHandling = JsonCommentHandling.Skip,
-            AllowTrailingCommas = true
-        }).RootElement);
-
-        lock (_routes)
-        {
-            _routes.Clear();
-            _routes.AddRange(routes);
-        }
-    }
-
+    /// <param name="method">The HTTP method.</param>
+    /// <param name="path">The request path.</param>
+    /// <returns>The matching route, or null when no route matches.</returns>
     public RouteMatch? Match(string method, PathString path)
     {
         var normalized = NormalizePath(path.Value ?? "/");
         var segments = Split(normalized);
         var verb = method.ToUpperInvariant();
 
-        RouteEntry? best;
-        lock (_routes)
+        RouteEntry? best = null;
+        foreach (var route in _routes)
         {
-            best = null;
-            foreach (var route in _routes)
-            {
-                if (!string.Equals(route.Method, verb, StringComparison.OrdinalIgnoreCase))
-                    continue;
+            if (!string.Equals(route.Method, verb, StringComparison.OrdinalIgnoreCase))
+                continue;
 
-                if (!SegmentsMatch(route.Segments, segments))
-                    continue;
+            if (!SegmentsMatch(route.Segments, segments))
+                continue;
 
-                if (best is null || route.Specificity > best.Specificity)
-                    best = route;
-            }
+            if (best is null || route.Specificity > best.Specificity)
+                best = route;
         }
 
         return best is null ? null : new RouteMatch(best.Service, best.Template);
@@ -178,12 +180,6 @@ public sealed class RouteTable : IDisposable
         return value.Length > 1 ? value.TrimEnd('/') : value;
     }
 
-    public void Dispose()
-    {
-        _cts.Cancel();
-        _cts.Dispose();
-    }
-
     private sealed class RouteEntry
     {
         public RouteEntry(string method, string template, string[] segments, string service)
@@ -203,4 +199,9 @@ public sealed class RouteTable : IDisposable
     }
 }
 
+/// <summary>
+/// Describes the service that owns a matched route.
+/// </summary>
+/// <param name="Service">The owning service name.</param>
+/// <param name="Template">The matched OpenAPI path template.</param>
 public sealed record RouteMatch(string Service, string Template);

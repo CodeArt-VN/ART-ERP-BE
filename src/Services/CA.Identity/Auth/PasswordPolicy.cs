@@ -9,14 +9,19 @@ public sealed class PasswordPolicy
 {
     private readonly PasswordPolicyOptions _options;
 
+    /// <summary>Creates the policy.</summary>
+    /// <param name="options">Rules to enforce.</param>
     public PasswordPolicy(PasswordPolicyOptions options)
     {
         _options = options;
     }
 
+    /// <summary>Rules enforced by this policy.</summary>
     public PasswordPolicyOptions Options => _options;
 
     /// <summary>Returns human-readable violations. Empty means the password is accepted.</summary>
+    /// <param name="password">Candidate password.</param>
+    /// <returns>The list of violations.</returns>
     public IReadOnlyList<string> Validate(string? password)
     {
         var errors = new List<string>();
@@ -59,23 +64,33 @@ public sealed class PasswordPolicy
         return errors;
     }
 
+    /// <summary>Checks whether a password satisfies the policy.</summary>
+    /// <param name="password">Candidate password.</param>
+    /// <returns><see langword="true"/> when there are no violations.</returns>
     public bool IsValid(string? password) => Validate(password).Count == 0;
 
     private static bool HasRepeatedRun(string password, int runLength) =>
         Regex.IsMatch(password, $@"(.)\1{{{runLength - 1},}}");
 }
 
+/// <summary>Password rules bound from the <c>PasswordPolicy</c> configuration section.</summary>
 public sealed class PasswordPolicyOptions
 {
+    /// <summary>Minimum password length.</summary>
     public int MinLength { get; set; } = 8;
 
+    /// <summary>Whether an uppercase letter is required.</summary>
     public bool RequireUppercase { get; set; } = true;
 
+    /// <summary>Whether a lowercase letter is required.</summary>
     public bool RequireLowercase { get; set; } = true;
 
+    /// <summary>Whether a digit is required.</summary>
     public bool RequireDigit { get; set; } = true;
 
+    /// <summary>Whether a non-alphanumeric character is required.</summary>
     public bool RequireNonAlphanumeric { get; set; } = true;
 
+    /// <summary>Maximum run of the same character. Zero or less disables the check.</summary>
     public int MaxRepeatedChars { get; set; } = 3;
 }

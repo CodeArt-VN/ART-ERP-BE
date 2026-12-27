@@ -14,70 +14,171 @@ namespace CA.DAL;
 /// </summary>
 public sealed class DapperDataAccess : IDataAccess
 {
-    private static readonly ActivitySource ActivitySource = new("CA.DAL");
+    private const int CleanupTimeoutSeconds = 5;
 
     private readonly IDbConnectionFactory _connectionFactory;
     private readonly ITenantContext _tenantContext;
+    private readonly TenantQueryCache _cache;
     private readonly DalOptions _options;
     private readonly ILogger<DapperDataAccess> _logger;
+    private readonly CancellationToken _fallbackToken;
     private DbConnection? _connection;
     private DbTransaction? _transaction;
+    private List<Action>? _pendingInvalidations;
     private int _busy;
     private int _txOp;
     private bool _disposed;
 
-    public DapperDataAccess(
+    internal DapperDataAccess(
         IDbConnectionFactory connectionFactory,
         ITenantContext tenantContext,
+        TenantQueryCache cache,
         IOptions<DalOptions> options,
         ILogger<DapperDataAccess> logger)
     {
         _connectionFactory = connectionFactory;
         _tenantContext = tenantContext;
+        _cache = cache;
         _options = options.Value;
         _logger = logger;
+        _fallbackToken = (tenantContext as RequestTenantContext)?.RequestAborted ?? CancellationToken.None;
     }
 
     /// <inheritdoc />
     public Task<IReadOnlyList<T>> QueryAsync<T>(
         string sql,
         object? param = null,
-        CancellationToken cancellationToken = default)
-        => ExecuteScopedAsync("Query", cancellationToken, async lease =>
+        CancellationToken cancellationToken = default,
+        int? commandTimeout = null,
+        DbRole? role = null)
+    {
+        RequireSql(sql);
+        var target = ResolveRole(role ?? _tenantContext.DbRole);
+        return ExecuteScopedAsync("Query", target, QueryTimeout(target, commandTimeout), cancellationToken, async lease =>
         {
-            var rows = await lease.Connection.QueryAsync<T>(CreateCommand(sql, param, lease.Transaction, cancellationToken))
-                .ConfigureAwait(false);
+            var rows = await lease.Connection.QueryAsync<T>(CreateCommand(sql, param, lease)).ConfigureAwait(false);
             return (IReadOnlyList<T>)rows.AsList();
         });
+    }
 
     /// <inheritdoc />
     public Task<T?> QueryFirstOrDefaultAsync<T>(
         string sql,
         object? param = null,
-        CancellationToken cancellationToken = default)
-        => ExecuteScopedAsync("QueryFirst", cancellationToken, lease =>
-            lease.Connection.QueryFirstOrDefaultAsync<T>(CreateCommand(sql, param, lease.Transaction, cancellationToken)));
+        CancellationToken cancellationToken = default,
+        int? commandTimeout = null,
+        DbRole? role = null)
+    {
+        RequireSql(sql);
+        var target = ResolveRole(role ?? _tenantContext.DbRole);
+        return ExecuteScopedAsync("QueryFirst", target, QueryTimeout(target, commandTimeout), cancellationToken, lease =>
+            lease.Connection.QueryFirstOrDefaultAsync<T>(CreateCommand(sql, param, lease)));
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<T>> QueryCachedAsync<T>(
+        string cacheKey,
+        string sql,
+        object? param = null,
+        TimeSpan? ttl = null,
+        DbRole? role = null,
+        CancellationToken cancellationToken = default,
+        int? commandTimeout = null)
+    {
+        ThrowIfDisposed();
+        RequireSql(sql);
+        ArgumentException.ThrowIfNullOrWhiteSpace(cacheKey);
+        if (_transaction is not null)
+        {
+            return QueryAsync<T>(sql, param, cancellationToken, commandTimeout, role);
+        }
+
+        return _cache.GetOrCreateAsync<IReadOnlyList<T>>(
+            _tenantContext.TenantId,
+            cacheKey,
+            ttl,
+            async ct =>
+            {
+                var rows = await QueryAsync<T>(sql, param, ct, commandTimeout, role).ConfigureAwait(false);
+                return Array.AsReadOnly(rows as T[] ?? rows.ToArray());
+            },
+            ResolveToken(cancellationToken));
+    }
+
+    /// <inheritdoc />
+    public Task<T?> QueryFirstOrDefaultCachedAsync<T>(
+        string cacheKey,
+        string sql,
+        object? param = null,
+        TimeSpan? ttl = null,
+        DbRole? role = null,
+        CancellationToken cancellationToken = default,
+        int? commandTimeout = null)
+    {
+        ThrowIfDisposed();
+        RequireSql(sql);
+        ArgumentException.ThrowIfNullOrWhiteSpace(cacheKey);
+        if (_transaction is not null)
+        {
+            return QueryFirstOrDefaultAsync<T>(sql, param, cancellationToken, commandTimeout, role);
+        }
+
+        return _cache.GetOrCreateAsync<T?>(
+            _tenantContext.TenantId,
+            cacheKey,
+            ttl,
+            ct => QueryFirstOrDefaultAsync<T>(sql, param, ct, commandTimeout, role),
+            ResolveToken(cancellationToken));
+    }
+
+    /// <inheritdoc />
+    public void InvalidateCache(string cacheKey)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(cacheKey);
+        var tenantId = _tenantContext.TenantId;
+        ScheduleInvalidation(() => _cache.Invalidate(tenantId, cacheKey));
+    }
+
+    /// <inheritdoc />
+    public void InvalidateCachePrefix(string prefix)
+    {
+        ArgumentNullException.ThrowIfNull(prefix);
+        var tenantId = _tenantContext.TenantId;
+        ScheduleInvalidation(() => _cache.InvalidatePrefix(tenantId, prefix));
+    }
 
     /// <inheritdoc />
     public Task<int> ExecuteAsync(
         string sql,
         object? param = null,
-        CancellationToken cancellationToken = default)
-        => ExecuteScopedAsync("Execute", cancellationToken, lease =>
-            lease.Connection.ExecuteAsync(CreateCommand(sql, param, lease.Transaction, cancellationToken)));
+        CancellationToken cancellationToken = default,
+        int? commandTimeout = null)
+    {
+        RequireSql(sql);
+        return ExecuteScopedAsync("Execute", DbRole.Primary, QueryTimeout(DbRole.Primary, commandTimeout), cancellationToken, lease =>
+            lease.Connection.ExecuteAsync(CreateCommand(sql, param, lease)));
+    }
 
     /// <inheritdoc />
     public Task<T?> ExecuteScalarAsync<T>(
         string sql,
         object? param = null,
-        CancellationToken cancellationToken = default)
-        => ExecuteScopedAsync("ExecuteScalar", cancellationToken, lease =>
-            lease.Connection.ExecuteScalarAsync<T>(CreateCommand(sql, param, lease.Transaction, cancellationToken)));
+        CancellationToken cancellationToken = default,
+        int? commandTimeout = null,
+        DbRole? role = null)
+    {
+        RequireSql(sql);
+        var target = ResolveRole(role ?? DbRole.Primary);
+        return ExecuteScopedAsync("ExecuteScalar", target, QueryTimeout(target, commandTimeout), cancellationToken, lease =>
+            lease.Connection.ExecuteScalarAsync<T>(CreateCommand(sql, param, lease)));
+    }
 
     /// <inheritdoc />
     public async Task<IDalTransaction> BeginTransactionAsync(CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
+        cancellationToken = ResolveToken(cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
         if (_transaction is not null || _connection is not null)
         {
             throw new InvalidOperationException("A connection or transaction is already active on this data access scope.");
@@ -88,11 +189,17 @@ public sealed class DapperDataAccess : IDataAccess
             throw new InvalidOperationException("IDataAccess does not support concurrent operations.");
         }
 
+        var tenantId = _tenantContext.TenantId;
+        using var activity = DalTelemetry.Start("BeginTransaction", tenantId, DbRole.Primary);
         DbConnection? connection = null;
         try
         {
-            connection = await _connectionFactory.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-            var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+            connection = await OpenAsync(activity, "BeginTransaction", tenantId, DbRole.Primary, cancellationToken)
+                .ConfigureAwait(false);
+            var opened = connection;
+            var transaction = await DalTelemetry.TrackAsync(
+                activity, _logger, _options, "BeginTransaction", tenantId, DbRole.Primary, cancellationToken,
+                async () => await opened.BeginTransactionAsync(cancellationToken).ConfigureAwait(false)).ConfigureAwait(false);
             _connection = connection;
             _transaction = transaction;
             return new DalTransaction(this);
@@ -117,20 +224,39 @@ public sealed class DapperDataAccess : IDataAccess
         IEnumerable<T> items,
         int batchSize = 5000,
         string[]? columns = null,
-        CancellationToken cancellationToken = default)
-        => ExecuteScopedAsync("BulkInsert", cancellationToken, async lease =>
+        CancellationToken cancellationToken = default,
+        int? commandTimeout = null)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(batchSize);
+        var quotedTable = SqlIdentifier.Quote(tableName);
+        var map = TypeColumnMap.For<T>(columns);
+        if (IsEmpty(items))
         {
-            ArgumentNullException.ThrowIfNull(items);
-            if (items is ICollection<T> collection && collection.Count == 0)
+            return Task.FromResult(0);
+        }
+
+        return ExecuteScopedAsync("BulkInsert", DbRole.Primary, BulkTimeout(commandTimeout), cancellationToken, async lease =>
+        {
+            if (lease.Transaction is not null)
             {
-                return 0;
+                return await WriteBulkAsync(lease, quotedTable, items, map, batchSize, lease.Transaction).ConfigureAwait(false);
             }
 
-            var map = TypeColumnMap.For<T>(columns);
-            var quotedTable = SqlIdentifier.Quote(tableName);
-            return await WriteBulkChunkedAsync(lease, quotedTable, items, map, batchSize, cancellationToken)
-                .ConfigureAwait(false);
+            await using var localTx = await lease.Connection.BeginTransactionAsync(lease.CancellationToken).ConfigureAwait(false);
+            try
+            {
+                var copied = await WriteBulkAsync(lease, quotedTable, items, map, batchSize, localTx).ConfigureAwait(false);
+                await localTx.CommitAsync(lease.CancellationToken).ConfigureAwait(false);
+                return copied;
+            }
+            catch
+            {
+                await TryRollbackAsync(localTx).ConfigureAwait(false);
+                throw;
+            }
         });
+    }
 
     /// <inheritdoc />
     public Task<int> BulkUpdateAsync<T>(
@@ -139,42 +265,40 @@ public sealed class DapperDataAccess : IDataAccess
         string[] keyColumns,
         string[] updateColumns,
         int batchSize = 5000,
-        CancellationToken cancellationToken = default)
-        => ExecuteScopedAsync("BulkUpdate", cancellationToken, async lease =>
+        CancellationToken cancellationToken = default,
+        int? commandTimeout = null)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(batchSize);
+        ValidateKeysAndUpdates(keyColumns, updateColumns);
+        var map = TypeColumnMap.For<T>(DistinctColumns(keyColumns, updateColumns));
+        var quotedTable = SqlIdentifier.Quote(tableName);
+        if (IsEmpty(items))
         {
-            ArgumentNullException.ThrowIfNull(items);
-            ValidateKeysAndUpdates(keyColumns, updateColumns);
-            var columns = DistinctColumns(keyColumns, updateColumns);
-            var map = TypeColumnMap.For<T>(columns);
-            var quotedTable = SqlIdentifier.Quote(tableName);
-            var tempName = NewTempTableName();
-            var quotedTemp = SqlIdentifier.QuoteTempTable(tempName);
+            return Task.FromResult(0);
+        }
 
-            await CreateTempTableAsync(lease, quotedTemp, map, keyColumns, cancellationToken).ConfigureAwait(false);
+        return ExecuteScopedAsync("BulkUpdate", DbRole.Primary, BulkTimeout(commandTimeout), cancellationToken, async lease =>
+        {
+            var quotedTemp = SqlIdentifier.QuoteTempTable(NewTempTableName());
+            await CreateTempTableAsync(lease, quotedTemp, map.ColumnNames, map.FieldTypes, keyColumns).ConfigureAwait(false);
             try
             {
-                var copied = await WriteBulkChunkedAsync(lease, quotedTemp, items, map, batchSize, cancellationToken)
-                    .ConfigureAwait(false);
-                if (copied == 0)
+                if (await WriteBulkAsync(lease, quotedTemp, items, map, batchSize, lease.Transaction).ConfigureAwait(false) == 0)
                 {
                     return 0;
                 }
 
-                var setClause = string.Join(", ", updateColumns.Select(c =>
-                {
-                    var quoted = SqlIdentifier.QuotePart(c);
-                    return $"t.{quoted} = s.{quoted}";
-                }));
-                var joinClause = JoinKeys(keyColumns);
-                var sql = $"UPDATE t SET {setClause} FROM {quotedTable} AS t INNER JOIN {quotedTemp} AS s ON {joinClause};";
-                return await lease.Connection.ExecuteAsync(CreateCommand(sql, null, lease.Transaction, cancellationToken))
-                    .ConfigureAwait(false);
+                var sql = IndexTempTable(quotedTemp, keyColumns, unique: true) +
+                    $"UPDATE t SET {SetClause(updateColumns)} FROM {quotedTable} AS t INNER JOIN {quotedTemp} AS s ON {JoinKeys(keyColumns)};";
+                return await lease.Connection.ExecuteAsync(CreateCommand(sql, null, lease)).ConfigureAwait(false);
             }
             finally
             {
                 await DropTempTableAsync(lease, quotedTemp).ConfigureAwait(false);
             }
         });
+    }
 
     /// <inheritdoc />
     public Task<int> BulkMergeAsync<T>(
@@ -183,53 +307,51 @@ public sealed class DapperDataAccess : IDataAccess
         string[] keyColumns,
         string[] updateColumns,
         int batchSize = 5000,
-        CancellationToken cancellationToken = default)
-        => ExecuteScopedAsync("BulkMerge", cancellationToken, async lease =>
+        CancellationToken cancellationToken = default,
+        int? commandTimeout = null)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(batchSize);
+        ValidateKeysAndUpdates(keyColumns, updateColumns);
+        var allMap = TypeColumnMap.For<T>(columns: null);
+        foreach (var key in keyColumns.Concat(updateColumns))
         {
-            ArgumentNullException.ThrowIfNull(items);
-            ValidateKeysAndUpdates(keyColumns, updateColumns);
-            var allMap = TypeColumnMap.For<T>(columns: null);
-            foreach (var key in keyColumns.Concat(updateColumns))
-            {
-                _ = allMap.IndexOf(key);
-            }
+            _ = allMap.IndexOf(key);
+        }
 
-            var quotedTable = SqlIdentifier.Quote(tableName);
-            var tempName = NewTempTableName();
-            var quotedTemp = SqlIdentifier.QuoteTempTable(tempName);
+        var quotedTable = SqlIdentifier.Quote(tableName);
+        if (IsEmpty(items))
+        {
+            return Task.FromResult(0);
+        }
 
-            await CreateTempTableAsync(lease, quotedTemp, allMap, keyColumns, cancellationToken).ConfigureAwait(false);
+        return ExecuteScopedAsync("BulkMerge", DbRole.Primary, BulkTimeout(commandTimeout), cancellationToken, async lease =>
+        {
+            var quotedTemp = SqlIdentifier.QuoteTempTable(NewTempTableName());
+            await CreateTempTableAsync(lease, quotedTemp, allMap.ColumnNames, allMap.FieldTypes, keyColumns).ConfigureAwait(false);
             try
             {
-                var copied = await WriteBulkChunkedAsync(lease, quotedTemp, items, allMap, batchSize, cancellationToken)
-                    .ConfigureAwait(false);
-                if (copied == 0)
+                if (await WriteBulkAsync(lease, quotedTemp, items, allMap, batchSize, lease.Transaction).ConfigureAwait(false) == 0)
                 {
                     return 0;
                 }
 
-                var onClause = JoinKeys(keyColumns);
-                var updateSet = string.Join(", ", updateColumns.Select(c =>
-                {
-                    var quoted = SqlIdentifier.QuotePart(c);
-                    return $"t.{quoted} = s.{quoted}";
-                }));
                 var insertCols = string.Join(", ", allMap.ColumnNames.Select(SqlIdentifier.QuotePart));
                 var insertVals = string.Join(", ", allMap.ColumnNames.Select(c => "s." + SqlIdentifier.QuotePart(c)));
-                var sql =
+                var sql = IndexTempTable(quotedTemp, keyColumns, unique: true) +
                     $"MERGE {quotedTable} WITH (HOLDLOCK) AS t " +
-                    $"USING {quotedTemp} AS s ON {onClause} " +
-                    $"WHEN MATCHED THEN UPDATE SET {updateSet} " +
+                    $"USING {quotedTemp} AS s ON {JoinKeys(keyColumns)} " +
+                    $"WHEN MATCHED THEN UPDATE SET {SetClause(updateColumns)} " +
                     $"WHEN NOT MATCHED THEN INSERT ({insertCols}) VALUES ({insertVals});";
 
-                return await lease.Connection.ExecuteAsync(CreateCommand(sql, null, lease.Transaction, cancellationToken))
-                    .ConfigureAwait(false);
+                return await lease.Connection.ExecuteAsync(CreateCommand(sql, null, lease)).ConfigureAwait(false);
             }
             finally
             {
                 await DropTempTableAsync(lease, quotedTemp).ConfigureAwait(false);
             }
         });
+    }
 
     /// <inheritdoc />
     public Task<int> BulkDeleteAsync<TKey>(
@@ -237,56 +359,45 @@ public sealed class DapperDataAccess : IDataAccess
         string keyColumn,
         IEnumerable<TKey> ids,
         int chunkSize = 1000,
-        CancellationToken cancellationToken = default)
-        => ExecuteScopedAsync("BulkDelete", cancellationToken, async lease =>
+        CancellationToken cancellationToken = default,
+        int? commandTimeout = null)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(chunkSize);
+        var quotedTable = SqlIdentifier.Quote(tableName);
+        var quotedKey = SqlIdentifier.QuotePart(keyColumn);
+        var keyType = SqlClrTypeMap.ToSqlType(typeof(TKey), forKey: true);
+        if (IsEmpty(ids))
         {
-            ArgumentNullException.ThrowIfNull(ids);
-            if (chunkSize <= 0)
-            {
-                throw new ArgumentOutOfRangeException(nameof(chunkSize));
-            }
+            return Task.FromResult(0);
+        }
 
-            var quotedTable = SqlIdentifier.Quote(tableName);
-            var quotedKey = SqlIdentifier.QuotePart(keyColumn);
-
-            if (ids is ICollection<TKey> counted && counted.Count > 2000)
+        return ExecuteScopedAsync("BulkDelete", DbRole.Primary, BulkTimeout(commandTimeout), cancellationToken, async lease =>
+        {
+            var quotedTemp = SqlIdentifier.QuoteTempTable(NewTempTableName());
+            await lease.Connection.ExecuteAsync(
+                CreateCommand($"CREATE TABLE {quotedTemp} ({quotedKey} {keyType} NOT NULL);", null, lease)).ConfigureAwait(false);
+            try
             {
-                var list = ids as IList<TKey> ?? counted.ToList();
-                return await BulkDeleteViaTempTableAsync(lease, quotedTable, keyColumn, quotedKey, list, cancellationToken)
+                var map = TypeColumnMap.For<KeyRow<TKey>>(null);
+                var rows = ids.Select(static id => new KeyRow<TKey>(id));
+                var copied = await WriteBulkAsync(lease, quotedTemp, rows, map, chunkSize, lease.Transaction, [keyColumn])
                     .ConfigureAwait(false);
-            }
-
-            var buffered = ids as IList<TKey> ?? ids.ToList();
-            if (buffered.Count == 0)
-            {
-                return 0;
-            }
-
-            if (buffered.Count > 2000)
-            {
-                return await BulkDeleteViaTempTableAsync(lease, quotedTable, keyColumn, quotedKey, buffered, cancellationToken)
-                    .ConfigureAwait(false);
-            }
-
-            var affected = 0;
-            var safeChunk = Math.Min(chunkSize, 2000);
-            for (var offset = 0; offset < buffered.Count; offset += safeChunk)
-            {
-                var take = Math.Min(safeChunk, buffered.Count - offset);
-                var chunk = new TKey[take];
-                for (var i = 0; i < take; i++)
+                if (copied == 0)
                 {
-                    chunk[i] = buffered[offset + i];
+                    return 0;
                 }
 
-                var sql = $"DELETE FROM {quotedTable} WHERE {quotedKey} IN @Ids;";
-                affected += await lease.Connection.ExecuteAsync(
-                        CreateCommand(sql, new { Ids = chunk }, lease.Transaction, cancellationToken))
-                    .ConfigureAwait(false);
+                var sql = IndexTempTable(quotedTemp, [keyColumn], unique: false) +
+                    $"DELETE t FROM {quotedTable} AS t WHERE EXISTS (SELECT 1 FROM {quotedTemp} AS s WHERE s.{quotedKey} = t.{quotedKey});";
+                return await lease.Connection.ExecuteAsync(CreateCommand(sql, null, lease)).ConfigureAwait(false);
             }
-
-            return affected;
+            finally
+            {
+                await DropTempTableAsync(lease, quotedTemp).ConfigureAwait(false);
+            }
         });
+    }
 
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
@@ -297,159 +408,26 @@ public sealed class DapperDataAccess : IDataAccess
         }
 
         _disposed = true;
-        await ClearTransactionAsync(commit: false, CancellationToken.None).ConfigureAwait(false);
-        Interlocked.Exchange(ref _busy, 0);
-        Interlocked.Exchange(ref _txOp, 0);
-    }
-
-    private async Task<int> BulkDeleteViaTempTableAsync<TKey>(
-        ConnectionLease lease,
-        string quotedTable,
-        string keyColumn,
-        string quotedKey,
-        IList<TKey> ids,
-        CancellationToken cancellationToken)
-    {
-        var tempName = NewTempTableName();
-        var quotedTemp = SqlIdentifier.QuoteTempTable(tempName);
-        var keyType = SqlClrTypeMap.ToSqlType(typeof(TKey), forKey: true);
-        var createSql = $"CREATE TABLE {quotedTemp} ({quotedKey} {keyType} NOT NULL PRIMARY KEY);";
-        await lease.Connection.ExecuteAsync(CreateCommand(createSql, null, lease.Transaction, cancellationToken))
-            .ConfigureAwait(false);
         try
         {
-            var map = TypeColumnMap.For<KeyRow<TKey>>(["Key"]);
-            var rows = new KeyRow<TKey>[ids.Count];
-            for (var i = 0; i < ids.Count; i++)
-            {
-                rows[i] = new KeyRow<TKey> { Key = ids[i] };
-            }
-
-            await WriteBulkChunkedAsync(
-                    lease,
-                    quotedTemp,
-                    rows,
-                    map,
-                    batchSize: 5000,
-                    cancellationToken,
-                    destinationColumnOverrides: [keyColumn])
-                .ConfigureAwait(false);
-
-            var sql = $"DELETE t FROM {quotedTable} AS t INNER JOIN {quotedTemp} AS s ON t.{quotedKey} = s.{quotedKey};";
-            return await lease.Connection.ExecuteAsync(CreateCommand(sql, null, lease.Transaction, cancellationToken))
-                .ConfigureAwait(false);
+            await ClearTransactionAsync(commit: false, CancellationToken.None).ConfigureAwait(false);
         }
         finally
         {
-            await DropTempTableAsync(lease, quotedTemp).ConfigureAwait(false);
+            Interlocked.Exchange(ref _busy, 0);
+            Interlocked.Exchange(ref _txOp, 0);
         }
     }
 
-    private async Task<int> WriteBulkChunkedAsync<T>(
+    private async Task<int> WriteBulkAsync<T>(
         ConnectionLease lease,
         string destinationTable,
         IEnumerable<T> items,
         TypeColumnMap<T> map,
         int batchSize,
-        CancellationToken cancellationToken,
+        IDbTransaction? transaction,
         string[]? destinationColumnOverrides = null)
     {
-        if (batchSize <= 0)
-        {
-            throw new ArgumentOutOfRangeException(nameof(batchSize));
-        }
-
-        var chunkSize = Math.Max(1, _options.BulkChunkSize);
-        var copied = 0;
-        var ownTx = lease.Transaction is null;
-        DbTransaction? localTx = null;
-        if (ownTx)
-        {
-            localTx = await lease.Connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
-        }
-
-        var transaction = lease.Transaction ?? localTx;
-        try
-        {
-            if (items is IList<T> list)
-            {
-                for (var offset = 0; offset < list.Count; offset += chunkSize)
-                {
-                    var take = Math.Min(chunkSize, list.Count - offset);
-                    var window = new T[take];
-                    for (var i = 0; i < take; i++)
-                    {
-                        window[i] = list[offset + i];
-                    }
-
-                    await WriteBulkAsync(lease, destinationTable, window, map, batchSize, transaction, cancellationToken, destinationColumnOverrides)
-                        .ConfigureAwait(false);
-                    copied += take;
-                }
-            }
-            else
-            {
-                var window = new List<T>(chunkSize);
-                foreach (var item in items)
-                {
-                    window.Add(item);
-                    if (window.Count >= chunkSize)
-                    {
-                        await WriteBulkAsync(lease, destinationTable, window, map, batchSize, transaction, cancellationToken, destinationColumnOverrides)
-                            .ConfigureAwait(false);
-                        copied += window.Count;
-                        window.Clear();
-                    }
-                }
-
-                if (window.Count > 0)
-                {
-                    await WriteBulkAsync(lease, destinationTable, window, map, batchSize, transaction, cancellationToken, destinationColumnOverrides)
-                        .ConfigureAwait(false);
-                    copied += window.Count;
-                }
-            }
-
-            if (localTx is not null)
-            {
-                await localTx.CommitAsync(cancellationToken).ConfigureAwait(false);
-            }
-
-            return copied;
-        }
-        catch
-        {
-            if (localTx is not null)
-            {
-                await localTx.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
-            }
-
-            throw;
-        }
-        finally
-        {
-            if (localTx is not null)
-            {
-                await localTx.DisposeAsync().ConfigureAwait(false);
-            }
-        }
-    }
-
-    private async Task WriteBulkAsync<T>(
-        ConnectionLease lease,
-        string destinationTable,
-        IReadOnlyList<T> items,
-        TypeColumnMap<T> map,
-        int batchSize,
-        IDbTransaction? transaction,
-        CancellationToken cancellationToken,
-        string[]? destinationColumnOverrides)
-    {
-        if (items.Count == 0)
-        {
-            return;
-        }
-
         if (lease.Connection is not SqlConnection sqlConnection)
         {
             throw new NotSupportedException("Bulk operations currently require SQL Server.");
@@ -463,9 +441,9 @@ public sealed class DapperDataAccess : IDataAccess
             transaction as SqlTransaction)
         {
             DestinationTableName = destinationTable,
-            BatchSize = batchSize,
+            BatchSize = Math.Min(batchSize, Math.Max(1, _options.BulkChunkSize)),
             EnableStreaming = true,
-            BulkCopyTimeout = Math.Max(1, _options.CommandTimeoutSeconds)
+            BulkCopyTimeout = lease.CommandTimeout
         };
 
         for (var i = 0; i < map.ColumnNames.Length; i++)
@@ -473,27 +451,16 @@ public sealed class DapperDataAccess : IDataAccess
             bulk.ColumnMappings.Add(map.ColumnNames[i], destinationColumns[i]);
         }
 
-        await bulk.WriteToServerAsync(reader, cancellationToken).ConfigureAwait(false);
+        await bulk.WriteToServerAsync(reader, lease.CancellationToken).ConfigureAwait(false);
+        return reader.RowsRead;
     }
 
-    private async Task CreateTempTableAsync<T>(
-        ConnectionLease lease,
-        string quotedTemp,
-        TypeColumnMap<T> map,
-        string[] keyColumns,
-        CancellationToken cancellationToken)
-    {
-        await CreateTempTableAsync(lease, quotedTemp, map.ColumnNames, map.FieldTypes, keyColumns, cancellationToken)
-            .ConfigureAwait(false);
-    }
-
-    private async Task CreateTempTableAsync(
+    private static Task CreateTempTableAsync(
         ConnectionLease lease,
         string quotedTemp,
         string[] columnNames,
         Type[] fieldTypes,
-        string[] keyColumns,
-        CancellationToken cancellationToken)
+        string[] keyColumns)
     {
         var keySet = new HashSet<string>(keyColumns, StringComparer.OrdinalIgnoreCase);
         var columns = new string[columnNames.Length];
@@ -506,22 +473,32 @@ public sealed class DapperDataAccess : IDataAccess
         }
 
         var sql = $"CREATE TABLE {quotedTemp} ({string.Join(", ", columns)});";
-        await lease.Connection.ExecuteAsync(CreateCommand(sql, null, lease.Transaction, cancellationToken))
-            .ConfigureAwait(false);
+        return lease.Connection.ExecuteAsync(CreateCommand(sql, null, lease));
+    }
 
+    private static string IndexTempTable(string quotedTemp, string[] keyColumns, bool unique)
+    {
         var indexCols = string.Join(", ", keyColumns.Select(SqlIdentifier.QuotePart));
-        var indexSql = $"CREATE UNIQUE CLUSTERED INDEX [IX_TempKeys] ON {quotedTemp} ({indexCols});";
-        await lease.Connection.ExecuteAsync(CreateCommand(indexSql, null, lease.Transaction, cancellationToken))
-            .ConfigureAwait(false);
+        return $"CREATE {(unique ? "UNIQUE " : string.Empty)}CLUSTERED INDEX [IX_TempKeys] ON {quotedTemp} ({indexCols});";
     }
 
     private async Task DropTempTableAsync(ConnectionLease lease, string quotedTemp)
     {
+        // Closing an owned connection returns it to the pool, where the reset drops local temp tables.
+        if (lease.OwnsConnection || lease.Connection.State != ConnectionState.Open)
+        {
+            return;
+        }
+
         try
         {
-            var sql = $"DROP TABLE IF EXISTS {quotedTemp};";
-            await lease.Connection.ExecuteAsync(CreateCommand(sql, null, lease.Transaction, CancellationToken.None))
-                .ConfigureAwait(false);
+            var command = new CommandDefinition(
+                $"DROP TABLE IF EXISTS {quotedTemp};",
+                null,
+                lease.Transaction,
+                commandTimeout: CleanupTimeoutSeconds,
+                cancellationToken: CancellationToken.None);
+            await lease.Connection.ExecuteAsync(command).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -535,14 +512,34 @@ public sealed class DapperDataAccess : IDataAccess
 
     private async Task<T> ExecuteScopedAsync<T>(
         string operation,
+        DbRole role,
+        int commandTimeout,
         CancellationToken cancellationToken,
         Func<ConnectionLease, Task<T>> action)
     {
+        cancellationToken = ResolveToken(cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
         using var op = Enter();
-        var lease = await AcquireAsync(cancellationToken).ConfigureAwait(false);
+        var tenantId = _tenantContext.TenantId;
+        if (_connection is not null)
+        {
+            role = DbRole.Primary;
+        }
+
+        using var activity = DalTelemetry.Start(operation, tenantId, role);
+        var lease = _connection is not null
+            ? new ConnectionLease(_connection, _transaction, ownsConnection: false, commandTimeout, cancellationToken)
+            : new ConnectionLease(
+                await OpenAsync(activity, operation, tenantId, role, cancellationToken).ConfigureAwait(false),
+                transaction: null,
+                ownsConnection: true,
+                commandTimeout,
+                cancellationToken);
         try
         {
-            return await TrackAsync(operation, () => action(lease)).ConfigureAwait(false);
+            return await DalTelemetry.TrackAsync(
+                activity, _logger, _options, operation, tenantId, role, cancellationToken, () => action(lease))
+                .ConfigureAwait(false);
         }
         finally
         {
@@ -550,71 +547,81 @@ public sealed class DapperDataAccess : IDataAccess
         }
     }
 
-    private async Task<ConnectionLease> AcquireAsync(CancellationToken cancellationToken)
-    {
-        ThrowIfDisposed();
-        if (_connection is not null)
-        {
-            return new ConnectionLease(_connection, _transaction, ownsConnection: false);
-        }
-
-        var connection = await _connectionFactory.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-        return new ConnectionLease(connection, transaction: null, ownsConnection: true);
-    }
-
-    private CommandDefinition CreateCommand(
-        string sql,
-        object? param,
-        IDbTransaction? transaction,
+    private async Task<DbConnection> OpenAsync(
+        Activity? activity,
+        string operation,
+        string tenantId,
+        DbRole role,
         CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(sql))
-        {
-            throw new ArgumentException("SQL is required.", nameof(sql));
-        }
-
-        var timeout = Math.Max(1, _options.CommandTimeoutSeconds);
-        return new CommandDefinition(
-            sql,
-            param,
-            transaction,
-            commandTimeout: timeout,
-            cancellationToken: cancellationToken);
-    }
-
-    private async Task<T> TrackAsync<T>(string operation, Func<Task<T>> action)
-    {
         var start = Stopwatch.GetTimestamp();
-        using var activity = ActivitySource.StartActivity(operation);
-        activity?.SetTag("tenant.id", _tenantContext.TenantId);
-        activity?.SetTag("db.system", "microsoft.sql_server");
         try
         {
-            return await action().ConfigureAwait(false);
+            var connection = await _connectionFactory.OpenConnectionAsync(role, cancellationToken).ConfigureAwait(false);
+            activity?.SetTag("db.connection_wait_ms", Math.Round(Stopwatch.GetElapsedTime(start).TotalMilliseconds, 2));
+            return connection;
         }
-        finally
+        catch (Exception ex)
         {
-            var elapsedMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
-            activity?.SetTag("db.elapsed_ms", elapsedMs);
-            var traceId = Activity.Current?.TraceId.ToString();
-            if (elapsedMs >= _options.SlowQueryMs)
+            DalTelemetry.ReportOpenFailure(
+                activity, _logger, operation, tenantId, role, Stopwatch.GetElapsedTime(start).TotalMilliseconds, ex, cancellationToken);
+            throw;
+        }
+    }
+
+    private static CommandDefinition CreateCommand(string sql, object? param, ConnectionLease lease)
+        => new(
+            sql,
+            param,
+            lease.Transaction,
+            commandTimeout: lease.CommandTimeout,
+            cancellationToken: lease.CancellationToken);
+
+    private CancellationToken ResolveToken(CancellationToken cancellationToken)
+        => cancellationToken.CanBeCanceled ? cancellationToken : _fallbackToken;
+
+    private DbRole ResolveRole(DbRole role) => _connection is not null ? DbRole.Primary : role;
+
+    private int QueryTimeout(DbRole role, int? commandTimeout)
+        => ResolveTimeout(commandTimeout, role == DbRole.ReadOnly ? _options.ReportCommandTimeoutSeconds : _options.CommandTimeoutSeconds);
+
+    private int BulkTimeout(int? commandTimeout) => ResolveTimeout(commandTimeout, _options.BulkCommandTimeoutSeconds);
+
+    private static int ResolveTimeout(int? requested, int fallback)
+    {
+        if (requested is { } value)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value, "commandTimeout");
+            return value;
+        }
+
+        return Math.Max(1, fallback);
+    }
+
+    private void ScheduleInvalidation(Action invalidate)
+    {
+        ThrowIfDisposed();
+        if (_transaction is not null)
+        {
+            (_pendingInvalidations ??= []).Add(invalidate);
+            return;
+        }
+
+        invalidate();
+    }
+
+    private async Task TryRollbackAsync(DbTransaction transaction)
+    {
+        try
+        {
+            if (transaction.Connection is not null)
             {
-                _logger.LogWarning(
-                    "Slow SQL {Operation} {SqlElapsedMs} TenantId={TenantId} TraceId={TraceId}",
-                    operation,
-                    elapsedMs,
-                    _tenantContext.TenantId,
-                    traceId);
+                await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
             }
-            else
-            {
-                _logger.LogDebug(
-                    "SQL {Operation} {SqlElapsedMs} TenantId={TenantId} TraceId={TraceId}",
-                    operation,
-                    elapsedMs,
-                    _tenantContext.TenantId,
-                    traceId);
-            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Rollback failed TenantId={TenantId}", _tenantContext.TenantId);
         }
     }
 
@@ -644,6 +651,16 @@ public sealed class DapperDataAccess : IDataAccess
         return new OpLease(this, txOp: false);
     }
 
+    private static void RequireSql(string sql)
+    {
+        if (string.IsNullOrWhiteSpace(sql))
+        {
+            throw new ArgumentException("SQL is required.", nameof(sql));
+        }
+    }
+
+    private static bool IsEmpty<T>(IEnumerable<T> items) => items is ICollection<T> { Count: 0 } or IReadOnlyCollection<T> { Count: 0 };
+
     private static void ValidateKeysAndUpdates(string[] keyColumns, string[] updateColumns)
     {
         if (keyColumns is null || keyColumns.Length == 0)
@@ -660,6 +677,13 @@ public sealed class DapperDataAccess : IDataAccess
     private static string[] DistinctColumns(string[] keyColumns, string[] updateColumns) =>
         keyColumns.Concat(updateColumns).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 
+    private static string SetClause(string[] updateColumns) =>
+        string.Join(", ", updateColumns.Select(c =>
+        {
+            var quoted = SqlIdentifier.QuotePart(c);
+            return $"t.{quoted} = s.{quoted}";
+        }));
+
     private static string JoinKeys(string[] keyColumns) =>
         string.Join(" AND ", keyColumns.Select(c =>
         {
@@ -671,30 +695,48 @@ public sealed class DapperDataAccess : IDataAccess
 
     private async Task ClearTransactionAsync(bool commit, CancellationToken cancellationToken)
     {
-        if (_transaction is not null)
+        var transaction = _transaction;
+        var connection = _connection;
+        var invalidations = _pendingInvalidations;
+        _transaction = null;
+        _connection = null;
+        _pendingInvalidations = null;
+        try
         {
-            try
+            if (transaction is not null)
             {
-                if (commit)
+                try
                 {
-                    await _transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+                    if (commit)
+                    {
+                        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+                    }
+                    else if (transaction.Connection is not null)
+                    {
+                        await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+                    }
                 }
-                else
+                finally
                 {
-                    await _transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+                    await transaction.DisposeAsync().ConfigureAwait(false);
                 }
-            }
-            finally
-            {
-                await _transaction.DisposeAsync().ConfigureAwait(false);
-                _transaction = null;
             }
         }
-
-        if (_connection is not null)
+        finally
         {
-            await _connection.DisposeAsync().ConfigureAwait(false);
-            _connection = null;
+            if (connection is not null)
+            {
+                await connection.DisposeAsync().ConfigureAwait(false);
+            }
+
+            // Also after a failed commit, whose outcome may be unknown.
+            if (commit && invalidations is not null)
+            {
+                foreach (var invalidate in invalidations)
+                {
+                    invalidate();
+                }
+            }
         }
     }
 
@@ -710,29 +752,9 @@ public sealed class DapperDataAccess : IDataAccess
             _owner = owner;
         }
 
-        public async Task CommitAsync(CancellationToken cancellationToken = default)
-        {
-            if (_completed)
-            {
-                return;
-            }
+        public Task CommitAsync(CancellationToken cancellationToken = default) => CompleteAsync(commit: true, cancellationToken);
 
-            await _owner.ClearTransactionAsync(commit: true, cancellationToken).ConfigureAwait(false);
-            _completed = true;
-            Interlocked.Exchange(ref _owner._busy, 0);
-        }
-
-        public async Task RollbackAsync(CancellationToken cancellationToken = default)
-        {
-            if (_completed)
-            {
-                return;
-            }
-
-            await _owner.ClearTransactionAsync(commit: false, cancellationToken).ConfigureAwait(false);
-            _completed = true;
-            Interlocked.Exchange(ref _owner._busy, 0);
-        }
+        public Task RollbackAsync(CancellationToken cancellationToken = default) => CompleteAsync(commit: false, cancellationToken);
 
         public async ValueTask DisposeAsync()
         {
@@ -741,15 +763,40 @@ public sealed class DapperDataAccess : IDataAccess
                 await RollbackAsync().ConfigureAwait(false);
             }
         }
+
+        private async Task CompleteAsync(bool commit, CancellationToken cancellationToken)
+        {
+            if (_completed)
+            {
+                return;
+            }
+
+            _completed = true;
+            try
+            {
+                await _owner.ClearTransactionAsync(commit, cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _owner._busy, 0);
+            }
+        }
     }
 
     private readonly struct ConnectionLease : IAsyncDisposable
     {
-        public ConnectionLease(DbConnection connection, DbTransaction? transaction, bool ownsConnection)
+        public ConnectionLease(
+            DbConnection connection,
+            DbTransaction? transaction,
+            bool ownsConnection,
+            int commandTimeout,
+            CancellationToken cancellationToken)
         {
             Connection = connection;
             Transaction = transaction;
             OwnsConnection = ownsConnection;
+            CommandTimeout = commandTimeout;
+            CancellationToken = cancellationToken;
         }
 
         public DbConnection Connection { get; }
@@ -757,6 +804,10 @@ public sealed class DapperDataAccess : IDataAccess
         public DbTransaction? Transaction { get; }
 
         public bool OwnsConnection { get; }
+
+        public int CommandTimeout { get; }
+
+        public CancellationToken CancellationToken { get; }
 
         public async ValueTask DisposeAsync()
         {
@@ -791,8 +842,5 @@ public sealed class DapperDataAccess : IDataAccess
         }
     }
 
-    private sealed class KeyRow<TKey>
-    {
-        public TKey Key { get; set; } = default!;
-    }
+    private readonly record struct KeyRow<TKey>(TKey Key);
 }

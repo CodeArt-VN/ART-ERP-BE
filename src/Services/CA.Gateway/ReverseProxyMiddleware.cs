@@ -20,11 +20,8 @@ public sealed class ReverseProxyMiddleware
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly RouteTable _routes;
     private readonly ITenantLocator _tenantLocator;
-    private readonly string _newBeBaseUrl;
+    private readonly Dictionary<string, string> _services = new(StringComparer.OrdinalIgnoreCase);
     private readonly string _oldBeBaseUrl;
-    private readonly string _pmBeBaseUrl;
-    private readonly string _masterDataBeBaseUrl;
-    private readonly string _crmBeBaseUrl;
     private readonly ILogger<ReverseProxyMiddleware> _logger;
 
     public ReverseProxyMiddleware(
@@ -40,14 +37,22 @@ public sealed class ReverseProxyMiddleware
         _routes = routes;
         _tenantLocator = tenantLocator;
         _logger = logger;
-        _newBeBaseUrl = (configuration["Gateway:NewBeBaseUrl"] ?? string.Empty).TrimEnd('/');
         _oldBeBaseUrl = (configuration["Gateway:OldBeBaseUrl"] ?? string.Empty).TrimEnd('/');
-        _pmBeBaseUrl = (configuration["Gateway:PmBeBaseUrl"] ?? string.Empty).TrimEnd('/');
-        _masterDataBeBaseUrl = (configuration["Gateway:MasterDataBeBaseUrl"] ?? string.Empty).TrimEnd('/');
-        _crmBeBaseUrl = (configuration["Gateway:CrmBeBaseUrl"] ?? string.Empty).TrimEnd('/');
-        if (string.IsNullOrWhiteSpace(_newBeBaseUrl))
+
+        foreach (var entry in configuration.GetSection("Gateway:Services").GetChildren())
         {
-            throw new InvalidOperationException("Gateway:NewBeBaseUrl is not configured.");
+            if (!string.IsNullOrWhiteSpace(entry.Value))
+                _services[entry.Key] = entry.Value.Trim().TrimEnd('/');
+        }
+
+        if (_services.Count == 0)
+        {
+            throw new InvalidOperationException("Gateway:Services is not configured.");
+        }
+
+        foreach (var service in _routes.Services.Where(service => !_services.ContainsKey(service)))
+        {
+            _logger.LogWarning("No upstream configured for {Service} in Gateway:Services", service);
         }
     }
 
@@ -89,7 +94,7 @@ public sealed class ReverseProxyMiddleware
 
         var host = context.Request.Headers.Host.ToString();
         var match = _routes.Match(context.Request.Method, context.Request.Path);
-        var baseUrl = match is null ? _oldBeBaseUrl : ResolveNewBeBaseUrl(match.Service);
+        var baseUrl = match is null ? _oldBeBaseUrl : _services.GetValueOrDefault(match.Service);
         if (string.IsNullOrWhiteSpace(baseUrl))
         {
             context.Response.StatusCode = StatusCodes.Status502BadGateway;
@@ -222,18 +227,6 @@ public sealed class ReverseProxyMiddleware
             await response.Content.CopyToAsync(context.Response.Body, context.RequestAborted);
         }
     }
-
-    private string? ResolveNewBeBaseUrl(string service) => service switch
-    {
-        "CA.Identity" => NullIfEmpty(_newBeBaseUrl),
-        "CA.PM" => NullIfEmpty(_pmBeBaseUrl),
-        "CA.MasterData" => NullIfEmpty(_masterDataBeBaseUrl),
-        "CA.CRM" => NullIfEmpty(_crmBeBaseUrl),
-        _ => null
-    };
-
-    private static string? NullIfEmpty(string value)
-        => string.IsNullOrWhiteSpace(value) ? null : value;
 
     private static bool IsBlockedDocsPath(PathString path)
     {

@@ -40,7 +40,7 @@ services:
       dockerfile: src/Services/CA.Gateway/Dockerfile
     environment:
       ASPNETCORE_ENVIRONMENT: Development
-      Gateway__NewBeBaseUrl: "http://api:8080"
+      Gateway__Services__CA.Identity: "http://api:8080"
       Gateway__OldBeBaseUrl: "${OLD_BE_BASE_URL:-}"
       OTEL_SERVICE_NAME: "CA.Gateway"
       OTEL_EXPORTER_OTLP_ENDPOINT: "http://tempo:4317"

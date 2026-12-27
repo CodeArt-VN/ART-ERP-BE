@@ -31,8 +31,7 @@ public static class WinLead
     /// <summary>Registers the win lead endpoint.</summary>
     public static void Map(IEndpointRouteBuilder app)
     {
-        var ep = app.MapPost("/api/v1/CRM/Leads/{id:int}/win", Handle).RequireAuthorization();
-        ep.WithOpenApi();
+        app.MapPost("/api/v1/CRM/Leads/{id:int}/win", Handle).RequireAuthorization();
     }
 
     /// <summary>Handles marking a lead as Won and emitting LeadWonEvent via outbox pattern.</summary>

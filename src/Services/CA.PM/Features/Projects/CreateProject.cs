@@ -26,8 +26,7 @@ public static class CreateProject
     /// <summary>Registers the create project endpoint.</summary>
     public static void Map(IEndpointRouteBuilder app)
     {
-        var ep = app.MapPost("/api/v1/PM/Projects", Handle).RequireAuthorization();
-        ep.WithOpenApi();
+        app.MapPost("/api/v1/PM/Projects", Handle).RequireAuthorization();
     }
 
     /// <summary>Handles creating a new project in the PM system.</summary>

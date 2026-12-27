@@ -29,7 +29,9 @@ public sealed class OpenApiXmlTransformer : Microsoft.AspNetCore.OpenApi.IOpenAp
     {
         foreach (var path in document.Paths)
         {
-            foreach (var operation in path.Value.Operations)
+            if (path.Value.Operations is not { } operations) continue;
+
+            foreach (var operation in operations)
             {
                 // Find matching ApiDescription to get handler method name
                 var apiDesc = context.DescriptionGroups

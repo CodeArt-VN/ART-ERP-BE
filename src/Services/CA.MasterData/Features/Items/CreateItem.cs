@@ -25,8 +25,7 @@ public static class CreateItem
     /// <summary>Registers the create item endpoint.</summary>
     public static void Map(IEndpointRouteBuilder app)
     {
-        var ep = app.MapPost("/api/v1/MasterData/Items", Handle).RequireAuthorization();
-        ep.WithOpenApi(op => { op.Summary = "Create item"; return op; });
+        app.MapPost("/api/v1/MasterData/Items", Handle).RequireAuthorization().WithSummary("Create item");
     }
 
     /// <summary>Handles creating a new item in the master data catalog.</summary>

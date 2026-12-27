@@ -5,21 +5,39 @@ using Microsoft.IdentityModel.Tokens;
 
 namespace CA.Identity.Auth;
 
+/// <summary>Creates signed JWT access tokens for authenticated users.</summary>
 public sealed class JwtTokenService
 {
+    /// <summary>Claim that carries the tenant the token was issued for.</summary>
+    public const string TenantClaim = "tenant_id";
+
+    /// <summary>Minimum signing key length in bytes for HS256.</summary>
+    public const int MinSecretKeyBytes = 32;
+
     private readonly IConfiguration _configuration;
 
+    /// <summary>Creates the token service.</summary>
+    /// <param name="configuration">Configuration holding the <c>Jwt</c> section.</param>
     public JwtTokenService(IConfiguration configuration)
     {
         _configuration = configuration;
     }
 
+    /// <summary>Access token lifetime in minutes.</summary>
     public int AccessTokenMinutes => _configuration.GetValue("Jwt:AccessTokenMinutes", 30);
 
+    /// <summary>Refresh token lifetime in days.</summary>
     public int RefreshTokenDays => _configuration.GetValue("Jwt:RefreshTokenDays", 7);
 
-    public string CreateAccessToken(UserAccount user)
+    /// <summary>Creates an access token bound to <paramref name="tenantId"/>.</summary>
+    /// <param name="user">Authenticated user.</param>
+    /// <param name="tenantId">Tenant the user signed in to.</param>
+    /// <returns>The serialized JWT.</returns>
+    public string CreateAccessToken(UserAccount user, string tenantId)
     {
+        ArgumentNullException.ThrowIfNull(user);
+        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
+
         var issuer = _configuration["Jwt:Issuer"] ?? throw new InvalidOperationException("Jwt:Issuer is not configured.");
         var audience = _configuration["Jwt:Audience"] ?? throw new InvalidOperationException("Jwt:Audience is not configured.");
         var secret = _configuration["Jwt:SecretKey"];
@@ -37,6 +55,7 @@ public sealed class JwtTokenService
             new Claim(ClaimTypes.NameIdentifier, user.Id),
             new Claim(ClaimTypes.Name, user.UserName),
             new Claim(JwtRegisteredClaimNames.UniqueName, user.UserName),
+            new Claim(TenantClaim, tenantId.Trim()),
             new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString("N"))
         };
 

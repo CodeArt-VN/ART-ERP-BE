@@ -3,11 +3,15 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace CA.Identity.Middleware;
 
+/// <summary>Logs unhandled exceptions and returns a generic 500 problem response.</summary>
 public sealed class ProblemDetailsExceptionHandler : IExceptionHandler
 {
     private readonly ILogger<ProblemDetailsExceptionHandler> _logger;
     private readonly IProblemDetailsService _problemDetailsService;
 
+    /// <summary>Creates the exception handler.</summary>
+    /// <param name="logger">Logger for unhandled exceptions.</param>
+    /// <param name="problemDetailsService">Writer for the problem response.</param>
     public ProblemDetailsExceptionHandler(
         ILogger<ProblemDetailsExceptionHandler> logger,
         IProblemDetailsService problemDetailsService)
@@ -16,6 +20,7 @@ public sealed class ProblemDetailsExceptionHandler : IExceptionHandler
         _problemDetailsService = problemDetailsService;
     }
 
+    /// <inheritdoc />
     public async ValueTask<bool> TryHandleAsync(
         HttpContext httpContext,
         Exception exception,

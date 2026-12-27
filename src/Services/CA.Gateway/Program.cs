@@ -1,3 +1,4 @@
+global using System.Net.Security;
 global using System.Security.Cryptography.X509Certificates;
 using CA.Monitor;
 using CA.Gateway;
@@ -21,19 +22,24 @@ builder.Services.AddCors(options =>
     });
 });
 
-// Load all openapi/*.json into a cached merged string, then build RouteTable in memory
-var openApiJson = OpenApiCatalog.Resolve(builder.Configuration, builder.Environment);
-builder.Services.AddSingleton(RouteTable.Load(openApiJson));
+// Load routes from each artifacts/openapi/*.json file into the in-memory RouteTable
+var openApiFiles = OpenApiCatalog.ResolveFiles(builder.Environment);
+var routeTable = RouteTable.Load(openApiFiles);
+builder.Services.AddSingleton(routeTable);
 
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<ITenantLocator, CatalogTenantLocator>();
 builder.Services.AddHttpClient("upstream", client =>
 {
     client.Timeout = TimeSpan.FromMinutes(2);
-}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+}).ConfigurePrimaryHttpMessageHandler(_ => new SocketsHttpHandler
 {
     AllowAutoRedirect = false,
-    UseCookies = false
+    UseCookies = false,
+    SslOptions = new SslClientAuthenticationOptions
+    {
+        RemoteCertificateValidationCallback = (sender, cert, chain, sslPolicyErrors) => true
+    }
 });
 
 // HTTPS / TLS configuration
@@ -65,6 +71,9 @@ if (httpsPort.HasValue)
 }
 
 var app = builder.Build();
+
+app.Logger.LogInformation("Loaded {RouteCount} routes from {FileCount} OpenAPI files in {Directory}",
+    routeTable.Count, openApiFiles.Count, Path.GetDirectoryName(openApiFiles[0]));
 
 app.UseArtErpTraceHeaders();
 

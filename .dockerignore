@@ -2,7 +2,8 @@
 **/obj/
 **/publish/
 **/.vs/
-artifacts/
+artifacts/*
+!artifacts/openapi/
 .git/
 .local/
 **/*.user

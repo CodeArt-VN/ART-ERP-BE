@@ -11,6 +11,9 @@ public static class PasswordHasher
     private const int SaltSize = 16;
     private const int SubkeySize = 32;
 
+    /// <summary>Hashes a password in the Identity v3 format.</summary>
+    /// <param name="password">Plain-text password.</param>
+    /// <returns>The Base64-encoded hash.</returns>
     public static string Hash(string password)
     {
         ArgumentException.ThrowIfNullOrEmpty(password);
@@ -27,6 +30,10 @@ public static class PasswordHasher
         return Convert.ToBase64String(output);
     }
 
+    /// <summary>Checks a password against a stored Identity v2 or v3 hash.</summary>
+    /// <param name="password">Plain-text password.</param>
+    /// <param name="hashedPassword">Stored Base64-encoded hash.</param>
+    /// <returns><see langword="true"/> when the password matches.</returns>
     public static bool Verify(string password, string? hashedPassword)
     {
         if (string.IsNullOrEmpty(password) || string.IsNullOrEmpty(hashedPassword))
@@ -80,7 +87,7 @@ public static class PasswordHasher
         var prf = (KeyDerivationPrf)ReadNetworkByteOrder(decoded, 1);
         var iterations = (int)ReadNetworkByteOrder(decoded, 5);
         var saltSize = (int)ReadNetworkByteOrder(decoded, 9);
-        if (iterations <= 0 || saltSize < 8 || decoded.Length < 13 + saltSize)
+        if (iterations <= 0 || saltSize < 8 || saltSize > decoded.Length - 13)
         {
             return false;
         }

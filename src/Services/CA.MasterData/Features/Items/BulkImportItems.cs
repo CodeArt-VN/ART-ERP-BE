@@ -40,8 +40,7 @@ public static class BulkImportItems
     /// <summary>Registers the bulk import items endpoint.</summary>
     public static void Map(IEndpointRouteBuilder app)
     {
-        var ep = app.MapPost("/api/v1/MasterData/Items/bulk", Handle).RequireAuthorization();
-        ep.WithOpenApi(op => { op.Summary = "Bulk import items"; return op; });
+        app.MapPost("/api/v1/MasterData/Items/bulk", Handle).RequireAuthorization().WithSummary("Bulk import items");
     }
 
     /// <summary>Handles bulk import of multiple items in a single request.</summary>

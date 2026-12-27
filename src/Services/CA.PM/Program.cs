@@ -1,10 +1,7 @@
 using CA.DAL;
 using CA.Monitor;
-using CA.PM;
 using CA.PM.Auth;
 using CA.PM.Data;
-using CA.PM.Features.Projects;
-using CA.PM.Features.Timesheets;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Data.SqlClient;
 using Serilog;
@@ -13,10 +10,11 @@ var builder = WebApplication.CreateBuilder(args);
 builder.AddCaMonitor("CA.PM");
 builder.WebHost.ConfigureKestrel(options => options.AddServerHeader = false);
 
-builder.Services.AddControllers().AddJsonOptions(options =>
+builder.Services.ConfigureHttpJsonOptions(options =>
 {
-    options.JsonSerializerOptions.PropertyNamingPolicy = null;
+    options.SerializerOptions.PropertyNamingPolicy = null;
 });
+
 var xmlPath = Path.Combine(AppContext.BaseDirectory, "CA.PM.xml");
 builder.Services.AddOpenApi(options =>
 {
@@ -46,17 +44,24 @@ app.UseCors();
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseCaTenantContext();
-app.MapControllers();
 
 app.MapGet("/health/live", () => Results.Ok(new { status = "live" })).AllowAnonymous();
 app.MapGet("/health/ready", Ready).AllowAnonymous();
+app.MapGet("/health", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
 
-CreateProject.Map(app);
-LogTimesheet.Map(app);
-BulkImportTimesheets.Map(app);
+// Auto-discover all Features with static Map(IEndpointRouteBuilder) method
+foreach (var type in typeof(Program).Assembly.GetTypes()
+    .Where(t => t.Namespace == "CA.PM.Features" && !t.IsAbstract && !t.IsInterface)
+    .Where(t => t.GetMethod("Map", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static, null, [typeof(IEndpointRouteBuilder)], null) is not null))
+{
+    var map = type.GetMethod("Map")!;
+    if (map.ReturnType == typeof(Task))
+        await (Task)map.Invoke(null, [app])!;
+    else
+        map.Invoke(null, [app]);
+}
 
 app.MapOpenApi();
-
 app.Run();
 Log.CloseAndFlush();
 
@@ -64,9 +69,7 @@ static async Task<IResult> Ready(IConfiguration config, CancellationToken cancel
 {
     var cs = config.GetConnectionString("Default") ?? config.GetConnectionString("Catalog");
     if (string.IsNullOrWhiteSpace(cs))
-    {
         return Results.Json(new { status = "unready" }, statusCode: StatusCodes.Status503ServiceUnavailable);
-    }
 
     try
     {

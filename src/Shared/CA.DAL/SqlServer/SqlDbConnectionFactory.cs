@@ -11,6 +11,9 @@ public sealed class SqlDbConnectionFactory : IDbConnectionFactory
     private readonly ITenantContext _tenantContext;
     private readonly ITenantConnectionResolver _resolver;
 
+    /// <summary>Creates a connection factory for the current tenant.</summary>
+    /// <param name="tenantContext">Current tenant.</param>
+    /// <param name="resolver">Tenant routing resolver.</param>
     public SqlDbConnectionFactory(ITenantContext tenantContext, ITenantConnectionResolver resolver)
     {
         _tenantContext = tenantContext;
@@ -18,11 +21,15 @@ public sealed class SqlDbConnectionFactory : IDbConnectionFactory
     }
 
     /// <inheritdoc />
-    public async Task<DbConnection> OpenConnectionAsync(CancellationToken cancellationToken = default)
+    public Task<DbConnection> OpenConnectionAsync(CancellationToken cancellationToken = default)
+        => OpenConnectionAsync(_tenantContext.DbRole, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<DbConnection> OpenConnectionAsync(DbRole role, CancellationToken cancellationToken = default)
     {
-        var connectionString = await _resolver
-            .GetConnectionStringAsync(_tenantContext.TenantId, cancellationToken)
-            .ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        var info = await _resolver.GetDbInfoAsync(_tenantContext.TenantId, cancellationToken).ConfigureAwait(false);
+        var connectionString = info.GetConnectionString(role);
         if (string.IsNullOrWhiteSpace(connectionString))
         {
             throw new InvalidOperationException("Tenant connection string is empty.");

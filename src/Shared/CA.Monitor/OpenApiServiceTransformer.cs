@@ -1,64 +1,83 @@
-using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.OpenApi;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.OpenApi;
 
 namespace CA.Monitor;
 
 /// <summary>
 /// Injects the `x-art-service` extension into every OpenAPI operation so Gateway can route requests.
-/// The service name is read from the `ART_SERVICE_NAME` environment variable or falls back to assembly name.
+/// The service name is read from the constructor, then the `ART_SERVICE_NAME` environment variable,
+/// and falls back to the host application name.
 /// </summary>
-public sealed class OpenApiServiceTransformer : Microsoft.AspNetCore.OpenApi.IOpenApiDocumentTransformer
+public sealed class OpenApiServiceTransformer : IOpenApiDocumentTransformer
 {
-    private readonly string _serviceName;
+    private const string ExtensionName = "x-art-service";
 
+    private readonly string? _serviceName;
+
+    /// <summary>
+    /// Creates a transformer that tags OpenAPI operations with the owning service name.
+    /// </summary>
+    /// <param name="serviceName">The service name to write into `x-art-service`.</param>
     public OpenApiServiceTransformer(string? serviceName = null)
     {
-        _serviceName = serviceName ?? Environment.GetEnvironmentVariable("ART_SERVICE_NAME")
-            ?? typeof(OpenApiServiceTransformer).Assembly.GetName().Name;
+        _serviceName = string.IsNullOrWhiteSpace(serviceName)
+            ? Environment.GetEnvironmentVariable("ART_SERVICE_NAME")
+            : serviceName;
     }
 
-    public Task TransformAsync(Microsoft.OpenApi.OpenApiDocument document, Microsoft.AspNetCore.OpenApi.OpenApiDocumentTransformerContext context, CancellationToken ct)
+    /// <summary>
+    /// Adds `x-art-service` to each non-health path item and its operations.
+    /// </summary>
+    /// <param name="document">The OpenAPI document to transform.</param>
+    /// <param name="context">The transformer context for the current document.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>A completed task.</returns>
+    public Task TransformAsync(OpenApiDocument document, OpenApiDocumentTransformerContext context, CancellationToken ct)
     {
-        foreach (var path in document.Paths)
+        if (document.Paths is null)
+        {
+            return Task.CompletedTask;
+        }
+
+        var serviceName = string.IsNullOrWhiteSpace(_serviceName)
+            ? context.ApplicationServices.GetRequiredService<IHostEnvironment>().ApplicationName
+            : _serviceName;
+
+        foreach (var (path, item) in document.Paths)
         {
             // Skip health endpoints — Gateway owns /health, no routing needed
-            if (path.Key.Equals("/health", StringComparison.OrdinalIgnoreCase)
-                || path.Key.StartsWith("/health/", StringComparison.OrdinalIgnoreCase))
+            if (path.Equals("/health", StringComparison.OrdinalIgnoreCase)
+                || path.StartsWith("/health/", StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }
 
-            var serviceExt = new Microsoft.OpenApi.Extensions.OpenApiExtensionTypeSerializer();
-            
-            foreach (var operation in path.Value.Operations)
+            if (item.Operations is not { Count: > 0 } operations)
             {
-                // Inject x-art-service into each operation
-                if (operation.Value.Extensions is not null)
-                {
-                    operation.Value.Extensions["x-art-service"] = new Microsoft.OpenApi.Any.OpenApiString(_serviceName);
-                }
-                else
-                {
-                    operation.Value.Extensions = new Dictionary<string, Microsoft.OpenApi.IOpenApiExtension>
-                    {
-                        ["x-art-service"] = new Microsoft.OpenApi.Any.OpenApiString(_serviceName)
-                    };
-                }
+                continue;
+            }
 
-                // Also inject at path-item level so ReadService fallback works
-                if (path.Value.Extensions is not null)
-                {
-                    path.Value.Extensions["x-art-service"] = new Microsoft.OpenApi.Any.OpenApiString(_serviceName);
-                }
-                else
-                {
-                    path.Value.Extensions = new Dictionary<string, Microsoft.OpenApi.IOpenApiExtension>
-                    {
-                        ["x-art-service"] = new Microsoft.OpenApi.Any.OpenApiString(_serviceName)
-                    };
-                }
+            // Also inject at path-item level so ReadService fallback works
+            if (item is IOpenApiExtensible pathItem)
+            {
+                SetService(pathItem, serviceName);
+            }
+
+            foreach (var operation in operations.Values)
+            {
+                SetService(operation, serviceName);
             }
         }
 
         return Task.CompletedTask;
+    }
+
+    private static void SetService(IOpenApiExtensible element, string serviceName)
+    {
+        element.Extensions ??= new Dictionary<string, IOpenApiExtension>();
+        element.Extensions[ExtensionName] = new JsonNodeExtension(JsonValue.Create(serviceName));
     }
 }

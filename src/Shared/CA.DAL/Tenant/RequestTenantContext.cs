@@ -9,11 +9,18 @@ namespace CA.DAL;
 /// </summary>
 public sealed class RequestTenantContext : ITenantContext
 {
+    /// <summary>Standard tenant header.</summary>
     public const string HeaderName = "X-Tenant-Id";
+
+    /// <summary>Legacy tenant header.</summary>
     public const string LegacyHeaderName = "TenantId";
 
+    /// <summary>Creates the tenant context for the current request.</summary>
+    /// <param name="accessor">Current HTTP context accessor.</param>
+    /// <param name="configuration">Configuration holding <c>Tenant:DefaultId</c>.</param>
     public RequestTenantContext(IHttpContextAccessor accessor, IConfiguration configuration)
     {
+        RequestAborted = accessor.HttpContext?.RequestAborted ?? CancellationToken.None;
         var headers = accessor.HttpContext?.Request.Headers;
         var header = headers?[HeaderName].FirstOrDefault();
         if (string.IsNullOrWhiteSpace(header))
@@ -37,5 +44,12 @@ public sealed class RequestTenantContext : ITenantContext
         throw new InvalidOperationException("TenantId is required.");
     }
 
+    /// <inheritdoc />
     public string TenantId { get; }
+
+    /// <inheritdoc />
+    public DbRole DbRole { get; set; } = DbRole.Primary;
+
+    /// <summary>Token signalled when the originating HTTP request is aborted.</summary>
+    internal CancellationToken RequestAborted { get; }
 }

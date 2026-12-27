@@ -13,3 +13,4 @@ src/Services/CA.MasterData/appsettings.json
 src/Services/CA.CRM/appsettings.json
 artifacts/
 .local/
+.DS_Store

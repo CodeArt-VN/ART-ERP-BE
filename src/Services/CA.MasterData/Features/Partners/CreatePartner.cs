@@ -34,8 +34,7 @@ public static class CreatePartner
     /// <summary>Registers the create partner endpoint.</summary>
     public static void Map(IEndpointRouteBuilder app)
     {
-        var ep = app.MapPost("/api/v1/MasterData/Partners", Handle).RequireAuthorization();
-        ep.WithOpenApi(op => { op.Summary = "Create partner"; return op; });
+        app.MapPost("/api/v1/MasterData/Partners", Handle).RequireAuthorization().WithSummary("Create partner");
     }
 
     /// <summary>Handles creating a new business partner with outbox event publishing.</summary>

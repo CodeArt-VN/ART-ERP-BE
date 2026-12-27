@@ -59,8 +59,7 @@ public static class BulkImportContacts
     /// <summary>Registers the bulk import contacts endpoint.</summary>
     public static void Map(IEndpointRouteBuilder app)
     {
-        var ep = app.MapPost("/api/v1/CRM/Contacts/bulk", Handle).RequireAuthorization();
-        ep.WithOpenApi();
+        app.MapPost("/api/v1/CRM/Contacts/bulk", Handle).RequireAuthorization();
     }
 
     /// <summary>Handles bulk import of multiple contacts in a single request.</summary>

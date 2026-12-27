@@ -1,21 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
-  <ItemGroup>
-    <ProjectReference Include="..\..\Shared\CA.Monitor\CA.Monitor.csproj" />
-  </ItemGroup>
-  <ItemGroup>
-    <PackageReference Include="Microsoft.Data.SqlClient" />
-    <PackageReference Include="Serilog.AspNetCore" />
-  </ItemGroup>
-  <Target Name="CopyOpenApiCatalog" AfterTargets="Build">
-    <Copy SourceFiles="$(MSBuildProjectDirectory)/../../../artifacts/openapi/openapi.json"
-          DestinationFolder="$(OutputPath)"
-          SkipUnchangedFiles="true"
-          Condition="Exists('$(MSBuildProjectDirectory)/../../../artifacts/openapi/openapi.json')" />
-  </Target>
   <Target Name="CopyOpenApiCatalogPublish" AfterTargets="Publish">
-    <Copy SourceFiles="$(MSBuildProjectDirectory)/../../../artifacts/openapi/openapi.json"
-          DestinationFolder="$(PublishDir)"
+    <ItemGroup>
+      <OpenApiCatalogFile Include="$(MSBuildProjectDirectory)/../../../artifacts/openapi/*.json" />
+    </ItemGroup>
+    <Copy SourceFiles="@(OpenApiCatalogFile)"
+          DestinationFolder="$(PublishDir)artifacts/openapi"
           SkipUnchangedFiles="true"
-          Condition="Exists('$(MSBuildProjectDirectory)/../../../artifacts/openapi/openapi.json')" />
+          Condition="'@(OpenApiCatalogFile)' != ''" />
   </Target>
 </Project>

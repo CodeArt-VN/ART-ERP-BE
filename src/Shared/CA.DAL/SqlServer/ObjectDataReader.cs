@@ -4,23 +4,28 @@ using System.Data;
 namespace CA.DAL;
 
 /// <summary>
-/// Wraps a buffered row window as <see cref="IDataReader"/> for <c>SqlBulkCopy</c>.
+/// Streams rows as <see cref="IDataReader"/> for <c>SqlBulkCopy</c> without buffering the source.
 /// Getters are compiled once per type; the per-row loop does not use reflection.
 /// </summary>
 internal sealed class ObjectDataReader<T> : IDataReader
 {
-    private readonly IReadOnlyList<T> _items;
+    private readonly IEnumerable<T> _items;
+    private readonly IEnumerator<T> _enumerator;
     private readonly TypeColumnMap<T> _map;
-    private int _index = -1;
+    private T _current = default!;
+    private bool _onRow;
     private bool _closed;
 
-    public ObjectDataReader(IReadOnlyList<T> items, TypeColumnMap<T> map)
+    public ObjectDataReader(IEnumerable<T> items, TypeColumnMap<T> map)
     {
         ArgumentNullException.ThrowIfNull(items);
         ArgumentNullException.ThrowIfNull(map);
         _items = items;
+        _enumerator = items.GetEnumerator();
         _map = map;
     }
+
+    public int RowsRead { get; private set; }
 
     public int FieldCount => _map.ColumnNames.Length;
 
@@ -37,18 +42,30 @@ internal sealed class ObjectDataReader<T> : IDataReader
     public bool Read()
     {
         ThrowIfClosed();
-        if (_index + 1 >= _items.Count)
+        if (!_enumerator.MoveNext())
         {
+            _onRow = false;
             return false;
         }
 
-        _index++;
+        _current = _enumerator.Current;
+        _onRow = true;
+        RowsRead++;
         return true;
     }
 
     public bool NextResult() => false;
 
-    public void Close() => _closed = true;
+    public void Close()
+    {
+        if (_closed)
+        {
+            return;
+        }
+
+        _closed = true;
+        _enumerator.Dispose();
+    }
 
     public void Dispose() => Close();
 
@@ -67,12 +84,12 @@ internal sealed class ObjectDataReader<T> : IDataReader
     public object? GetRaw(int i)
     {
         ThrowIfClosed();
-        if (_index < 0 || _index >= _items.Count)
+        if (!_onRow)
         {
             throw new InvalidOperationException("The reader is not on a row.");
         }
 
-        return _map.Getters[i](_items[_index]);
+        return _map.Getters[i](_current);
     }
 
     public object GetValue(int i) => GetRaw(i) ?? DBNull.Value;

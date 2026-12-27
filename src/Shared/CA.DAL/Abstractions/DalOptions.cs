@@ -5,18 +5,51 @@ namespace CA.DAL;
 /// </summary>
 public sealed class DalOptions
 {
-    /// <summary>Queries at or above this duration are logged as warnings.</summary>
+    /// <summary>Queries slower than this duration are logged as warnings.</summary>
     public int SlowQueryMs { get; set; } = 500;
 
-    /// <summary>ADO.NET command timeout in seconds.</summary>
+    /// <summary>Default command timeout in seconds for regular queries.</summary>
     public int CommandTimeoutSeconds { get; set; } = 30;
 
-    /// <summary>Rows copied per <c>SqlBulkCopy</c> window so the source is not fully buffered.</summary>
+    /// <summary>Default command timeout in seconds for <see cref="DbRole.ReadOnly"/> queries.</summary>
+    public int ReportCommandTimeoutSeconds { get; set; } = 60;
+
+    /// <summary>Default command timeout in seconds for bulk operations.</summary>
+    public int BulkCommandTimeoutSeconds { get; set; } = 120;
+
+    /// <summary>Upper bound for the <c>SqlBulkCopy</c> batch size.</summary>
     public int BulkChunkSize { get; set; } = 10000;
 
-    /// <summary>Minutes to cache a resolved tenant connection string.</summary>
-    public int TenantCacheMinutes { get; set; } = 5;
+    /// <summary>Minutes to cache resolved tenant routing information.</summary>
+    public int TenantCacheMinutes { get; set; } = 2;
 
-    /// <summary>Per-tenant pool cap. Applied when greater than zero.</summary>
-    public int MaxPoolSize { get; set; } = 50;
+    /// <summary>Maximum number of tenant routes kept in memory.</summary>
+    public int TenantCacheMaxEntries { get; set; } = 10000;
+
+    /// <summary>Per-tenant pool cap for the primary role.</summary>
+    public int MaxPoolSize { get; set; } = 30;
+
+    /// <summary>Per-tenant pool cap for the read-only role.</summary>
+    public int ReadOnlyMaxPoolSize { get; set; } = 15;
+
+    /// <summary>Seconds to wait when opening a connection.</summary>
+    public int ConnectTimeoutSeconds { get; set; } = 5;
+
+    /// <summary>Replica server used for every tenant without a specific mapping.</summary>
+    public string? ReadOnlyServer { get; set; }
+
+    /// <summary>Maps a primary server name to its read replica server name.</summary>
+    public Dictionary<string, string> ReadOnlyServers { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Adds <c>ApplicationIntent=ReadOnly</c> on the primary server when no replica is mapped,
+    /// for Always On availability group listeners.
+    /// </summary>
+    public bool UseReadOnlyIntent { get; set; }
+
+    /// <summary>Default lifetime in seconds for cached query results.</summary>
+    public int QueryCacheSeconds { get; set; } = 300;
+
+    /// <summary>Maximum number of cached query results across all tenants.</summary>
+    public int QueryCacheMaxEntries { get; set; } = 20000;
 }

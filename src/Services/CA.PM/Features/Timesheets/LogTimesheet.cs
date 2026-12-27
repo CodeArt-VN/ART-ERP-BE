@@ -34,8 +34,7 @@ public static class LogTimesheet
     /// <summary>Registers the log timesheet endpoint.</summary>
     public static void Map(IEndpointRouteBuilder app)
     {
-        var ep = app.MapPost("/api/v1/PM/Timesheets", Handle).RequireAuthorization();
-        ep.WithOpenApi();
+        app.MapPost("/api/v1/PM/Timesheets", Handle).RequireAuthorization();
     }
 
     /// <summary>Handles logging a single timesheet entry for a staff member on a project task.</summary>

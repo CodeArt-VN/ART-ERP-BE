@@ -42,8 +42,7 @@ public static class BulkImportTimesheets
     /// <summary>Registers the bulk import timesheet endpoint.</summary>
     public static void Map(IEndpointRouteBuilder app)
     {
-        var ep = app.MapPost("/api/v1/PM/Timesheets/bulk", Handle).RequireAuthorization();
-        ep.WithOpenApi();
+        app.MapPost("/api/v1/PM/Timesheets/bulk", Handle).RequireAuthorization();
     }
 
     /// <summary>Handles bulk import of multiple timesheet entries in a single request.</summary>

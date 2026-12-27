@@ -194,38 +194,41 @@ done
 echo ">> Starting ART-ERP-BE microservices"
 echo ">> SDK=$(dotnet --version)"
 
+# Build once so services do not race on shared projects and OpenAPI files exist before Gateway starts.
+"$SCRIPT_DIR/build-be.sh" build
+
 # Start CA.Identity (port 5080) in background
 echo ">> Starting CA.Identity on port 5080..."
 cd "$BE_ROOT/src/Services/CA.Identity"
-dotnet run --project "$IDENTITY_CSPROJ" --launch-profile http &
+dotnet run --project "$IDENTITY_CSPROJ" --no-build --launch-profile http &
 PID_IDENTITY=$!
 
 # Start CA.Gateway (port 5100) in background
 echo ">> Starting CA.Gateway on port 5100..."
 cd "$BE_ROOT/src/Services/CA.Gateway"
-dotnet run --project "$GATEWAY_CSPROJ" --launch-profile http &
+dotnet run --project "$GATEWAY_CSPROJ" --no-build --launch-profile http &
 PID_GATEWAY=$!
 
-# Start CA.TenantManagement (port 5083) in background
-echo ">> Starting CA.TenantManagement on port 5083..."
+# Start CA.TenantManagement (port 5081) in background
+echo ">> Starting CA.TenantManagement on port 5081..."
 cd "$BE_ROOT/src/Services/CA.TenantManagement"
-dotnet run --project "$TENANT_MGMT_CSPROJ" --launch-profile http &
+dotnet run --project "$TENANT_MGMT_CSPROJ" --no-build --launch-profile http &
 PID_TENANT=$!
 
 # Start CA.PM (port 5082) in background
 echo ">> Starting CA.PM on port 5082..."
 cd "$BE_ROOT/src/Services/CA.PM"
-dotnet run --project "$PM_CSPROJ" --launch-profile http &
+dotnet run --project "$PM_CSPROJ" --no-build --launch-profile http &
 PID_PM=$!
 
 echo ">> Starting CA.MasterData on port 5084..."
 cd "$BE_ROOT/src/Services/CA.MasterData"
-dotnet run --project "$MASTERDATA_CSPROJ" --launch-profile http &
+dotnet run --project "$MASTERDATA_CSPROJ" --no-build --launch-profile http &
 PID_MASTERDATA=$!
 
 echo ">> Starting CA.CRM on port 5085..."
 cd "$BE_ROOT/src/Services/CA.CRM"
-dotnet run --project "$CRM_CSPROJ" --launch-profile http &
+dotnet run --project "$CRM_CSPROJ" --no-build --launch-profile http &
 PID_CRM=$!
 
 echo ">> PIDs: Identity=$PID_IDENTITY Gateway=$PID_GATEWAY Tenant=$PID_TENANT PM=$PID_PM MasterData=$PID_MASTERDATA CRM=$PID_CRM"
@@ -238,13 +241,20 @@ while [[ $ELAPSED -lt $MAX_WAIT ]]; do
   sleep 2
   ELAPSED=$((ELAPSED + 2))
 
+  for pid in $PID_IDENTITY $PID_GATEWAY $PID_TENANT $PID_PM $PID_MASTERDATA $PID_CRM; do
+    if ! kill -0 "$pid" 2>/dev/null; then
+      echo ">> Service process $pid exited during startup" >&2
+      kill $PID_IDENTITY $PID_GATEWAY $PID_TENANT $PID_PM $PID_MASTERDATA $PID_CRM 2>/dev/null || true
+      exit 1
+    fi
+  done
+
   healthy=0
-  health_code >/dev/null 2>&1 && healthy=$((healthy + 1))
-  gateway_code >/dev/null 2>&1 && healthy=$((healthy + 1))
-  tenant_code >/dev/null 2>&1 && healthy=$((healthy + 1))
-  pm_code >/dev/null 2>&1 && healthy=$((healthy + 1))
-  masterdata_code >/dev/null 2>&1 && healthy=$((healthy + 1))
-  crm_code >/dev/null 2>&1 && healthy=$((healthy + 1))
+  for check in probe probe_gateway probe_tenant probe_pm probe_masterdata probe_crm; do
+    if "$check" >/dev/null 2>&1; then
+      healthy=$((healthy + 1))
+    fi
+  done
 
   if [[ $healthy -eq 6 ]]; then
     echo ">> All services ready after ${ELAPSED}s"
@@ -254,11 +264,11 @@ while [[ $ELAPSED -lt $MAX_WAIT ]]; do
     echo ">> CA.PM          : $PM_URL"
     echo ">> CA.MasterData  : $MASTERDATA_URL"
     echo ">> CA.CRM         : $CRM_URL"
-    echo ">> Press Ctrl+C to stop all services"
+    echo ">> Press Ctrl+C to stop all services (terminal close will also kill them)"
 
-    # Wait for any process to exit
-    wait
-    exit $?
+    # Wait for child processes so they die when terminal closes
+    wait $PID_IDENTITY $PID_GATEWAY $PID_TENANT $PID_PM $PID_MASTERDATA $PID_CRM
+    exit 0
   fi
 done
 
