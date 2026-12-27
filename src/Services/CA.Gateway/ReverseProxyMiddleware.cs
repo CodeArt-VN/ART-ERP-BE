@@ -22,6 +22,9 @@ public sealed class ReverseProxyMiddleware
     private readonly ITenantLocator _tenantLocator;
     private readonly string _newBeBaseUrl;
     private readonly string _oldBeBaseUrl;
+    private readonly string _pmBeBaseUrl;
+    private readonly string _masterDataBeBaseUrl;
+    private readonly string _crmBeBaseUrl;
     private readonly ILogger<ReverseProxyMiddleware> _logger;
 
     public ReverseProxyMiddleware(
@@ -39,6 +42,9 @@ public sealed class ReverseProxyMiddleware
         _logger = logger;
         _newBeBaseUrl = (configuration["Gateway:NewBeBaseUrl"] ?? string.Empty).TrimEnd('/');
         _oldBeBaseUrl = (configuration["Gateway:OldBeBaseUrl"] ?? string.Empty).TrimEnd('/');
+        _pmBeBaseUrl = (configuration["Gateway:PmBeBaseUrl"] ?? string.Empty).TrimEnd('/');
+        _masterDataBeBaseUrl = (configuration["Gateway:MasterDataBeBaseUrl"] ?? string.Empty).TrimEnd('/');
+        _crmBeBaseUrl = (configuration["Gateway:CrmBeBaseUrl"] ?? string.Empty).TrimEnd('/');
         if (string.IsNullOrWhiteSpace(_newBeBaseUrl))
         {
             throw new InvalidOperationException("Gateway:NewBeBaseUrl is not configured.");
@@ -82,15 +88,17 @@ public sealed class ReverseProxyMiddleware
         }
 
         var host = context.Request.Headers.Host.ToString();
-        var useNew = _routes.IsNewBe(context.Request.Method, context.Request.Path, host);
-        var baseUrl = useNew ? _newBeBaseUrl : _oldBeBaseUrl;
+        var match = _routes.Match(context.Request.Method, context.Request.Path);
+        var baseUrl = match is null ? _oldBeBaseUrl : ResolveNewBeBaseUrl(match.Service);
         if (string.IsNullOrWhiteSpace(baseUrl))
         {
             context.Response.StatusCode = StatusCodes.Status502BadGateway;
             await context.Response.WriteAsJsonAsync(new ProblemDetailsLite(
                 502,
                 "Bad gateway",
-                "Gateway:OldBeBaseUrl is not configured."));
+                match is null
+                    ? "Gateway:OldBeBaseUrl is not configured."
+                    : $"Upstream for {match.Service} is not configured."));
             return;
         }
 
@@ -116,9 +124,15 @@ public sealed class ReverseProxyMiddleware
             }
         }
 
+        if (string.IsNullOrEmpty(tenantId))
+        {
+            tenantId = context.Request.Headers["X-Tenant-Id"].FirstOrDefault();
+        }
+
         if (!string.IsNullOrEmpty(tenantId))
         {
             request.Headers.TryAddWithoutValidation("TenantId", tenantId);
+            request.Headers.TryAddWithoutValidation("X-Tenant-Id", tenantId);
         }
 
         // W3C traceparent is injected by OpenTelemetry HttpClient instrumentation.
@@ -148,7 +162,10 @@ public sealed class ReverseProxyMiddleware
 
             // Skip TenantId and TraceId (already added above)
             if (string.Equals(header.Key, "TenantId", StringComparison.OrdinalIgnoreCase)) continue;
+            if (string.Equals(header.Key, "X-Tenant-Id", StringComparison.OrdinalIgnoreCase)) continue;
             if (string.Equals(header.Key, "X-Trace-Id", StringComparison.OrdinalIgnoreCase)) continue;
+            if (string.Equals(header.Key, "Content-Type", StringComparison.OrdinalIgnoreCase)) continue;
+            if (string.Equals(header.Key, "Content-Length", StringComparison.OrdinalIgnoreCase)) continue;
 
             if (!request.Headers.TryAddWithoutValidation(header.Key, header.Value.ToArray()))
             {
@@ -205,6 +222,18 @@ public sealed class ReverseProxyMiddleware
             await response.Content.CopyToAsync(context.Response.Body, context.RequestAborted);
         }
     }
+
+    private string? ResolveNewBeBaseUrl(string service) => service switch
+    {
+        "CA.Identity" => NullIfEmpty(_newBeBaseUrl),
+        "CA.PM" => NullIfEmpty(_pmBeBaseUrl),
+        "CA.MasterData" => NullIfEmpty(_masterDataBeBaseUrl),
+        "CA.CRM" => NullIfEmpty(_crmBeBaseUrl),
+        _ => null
+    };
+
+    private static string? NullIfEmpty(string value)
+        => string.IsNullOrWhiteSpace(value) ? null : value;
 
     private static bool IsBlockedDocsPath(PathString path)
     {

@@ -29,6 +29,9 @@ public static class CaMonitorExtensions
             resolvedName = serviceName;
         }
 
+        builder.Services.AddHttpContextAccessor();
+        builder.Services.AddSingleton<TenantLogEnricher>();
+
         builder.Host.UseSerilog((context, services, configuration) =>
         {
             configuration
@@ -36,17 +39,10 @@ public static class CaMonitorExtensions
                 .ReadFrom.Services(services)
                 .Enrich.FromLogContext()
                 .Enrich.With(new ActivityTraceEnricher())
+                .Enrich.With(services.GetRequiredService<TenantLogEnricher>())
                 .WriteTo.Console(new CompactJsonFormatter());
 
-            // TODO: Restore Loki sink when Serilog.Sinks.Loki stable release is available
-            // var lokiEndpoint = context.Configuration["OpenTelemetry:LokiEndpoint"];
-            // if (!string.IsNullOrWhiteSpace(lokiEndpoint))
-            // {
-            //     configuration.WriteTo.Loki(
-            //         url: lokiEndpoint.TrimEnd('/'),
-            //         labels: new Dictionary<string, string> { { "service", resolvedName } },
-            //         propertiesAsLabels: new[] { "sourcecontext" });
-            // }
+            // Loki sink stays off until a maintained package without Newtonsoft.Json 12.0.3 is available.
         });
 
         var otlpEndpoint = ResolveOtlpEndpoint(builder.Configuration);

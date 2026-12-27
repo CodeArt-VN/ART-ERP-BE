@@ -22,6 +22,12 @@ builder.Services.AddSingleton<IRefreshTokenStore, MemoryRefreshTokenStore>();
 builder.Services.AddHostedService<DevClientKeySeeder>();
 builder.Services.AddSingleton<ManageData>();
 
+var xmlPath = Path.Combine(AppContext.BaseDirectory, "CA.TenantManagement.xml");
+builder.Services.AddOpenApi(options =>
+{
+    if (File.Exists(xmlPath)) options.AddDocumentTransformer(new CA.Monitor.OpenApiXmlTransformer(xmlPath));
+});
+
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
 builder.Services.AddCors(options =>
 {
@@ -96,6 +102,7 @@ app.UseCors();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
+app.MapOpenApi();
 app.Run();
 
 Log.CloseAndFlush();

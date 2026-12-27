@@ -21,9 +21,10 @@ builder.Services.AddCors(options =>
     });
 });
 
-var routes = builder.Configuration.GetSection("Gateway:NewBeRoutes").Get<string[]>() ?? [];
-var domainRoutes = builder.Configuration.GetSection("Gateway:DomainRoutes").Get<Dictionary<string, bool>>() ?? [];
-builder.Services.AddSingleton(new RouteTable(routes, domainRoutes));
+// Load all openapi/*.json into a cached merged string, then build RouteTable in memory
+var openApiJson = OpenApiCatalog.Resolve(builder.Configuration, builder.Environment);
+builder.Services.AddSingleton(RouteTable.Load(openApiJson));
+
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<ITenantLocator, CatalogTenantLocator>();
 builder.Services.AddHttpClient("upstream", client =>

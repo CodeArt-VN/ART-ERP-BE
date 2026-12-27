@@ -8,3 +8,6 @@ artifacts/
 **/*.user
 src/Services/CA.Identity/appsettings.json
 src/Services/CA.Gateway/appsettings.json
+src/Services/CA.PM/appsettings.json
+src/Services/CA.MasterData/appsettings.json
+src/Services/CA.CRM/appsettings.json

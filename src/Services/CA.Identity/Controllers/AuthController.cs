@@ -1,9 +1,12 @@
 using CA.Identity.Auth;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.OpenApi;
 
 namespace CA.Identity.Controllers;
 
+/// <summary>Authentication endpoint for user login, token refresh and logout.</summary>
+/// <remarks>Supports password grant via OAuth2-style /token endpoint and standard login/refresh/logout flows.</remarks>
 [ApiController]
 [Route("api/v1/auth")]
 public sealed class AuthController : ControllerBase
@@ -28,35 +31,45 @@ public sealed class AuthController : ControllerBase
         _logger = logger;
     }
 
+    /// <summary>Request payload for login.</summary>
     public sealed class LoginRequest
     {
+        /// <summary>User name (required).</summary>
         public string UserName { get; set; } = string.Empty;
 
+        /// <summary>Password (required).</summary>
         public string Password { get; set; } = string.Empty;
     }
 
+    /// <summary>Request payload for token refresh.</summary>
     public sealed class RefreshRequest
     {
+        /// <summary>Refresh token string (required).</summary>
         public string RefreshToken { get; set; } = string.Empty;
     }
 
+    /// <summary>Response containing JWT access and refresh tokens.</summary>
     public sealed class TokenResponse
     {
+        /// <summary>The signed JWT access token.</summary>
         public string AccessToken { get; set; } = string.Empty;
 
+        /// <summary>Opaque refresh token for obtaining new access tokens.</summary>
         public string RefreshToken { get; set; } = string.Empty;
 
+        /// <summary>Token type, always "Bearer".</summary>
         public string TokenType { get; set; } = "Bearer";
 
+        /// <summary>Access token lifetime in seconds.</summary>
         public int ExpiresIn { get; set; }
     }
 
-    /// <summary>Returns the active password policy.</summary>
+    /// <summary>Get the active password policy configuration.</summary>
     [HttpGet("password-policy")]
     [AllowAnonymous]
     public IActionResult GetPasswordPolicy() => Ok(_passwordPolicy.Options);
 
-    /// <summary>Validates a candidate password against the policy.</summary>
+    /// <summary>Validate a candidate password against the configured policy.</summary>
     [HttpPost("password-policy/validate")]
     [AllowAnonymous]
     public IActionResult ValidatePassword([FromBody] LoginRequest request)
@@ -70,6 +83,7 @@ public sealed class AuthController : ControllerBase
         return Ok(new { valid = true });
     }
 
+    /// <summary>Authenticate with user name and password to receive access + refresh tokens.</summary>
     [HttpPost("login")]
     [AllowAnonymous]
     public async Task<ActionResult<TokenResponse>> Login([FromBody] LoginRequest request, CancellationToken cancellationToken)
@@ -98,6 +112,7 @@ public sealed class AuthController : ControllerBase
         return Ok(IssueTokens(user));
     }
 
+    /// <summary>Exchange a valid refresh token for new access + refresh tokens.</summary>
     [HttpPost("refresh")]
     [AllowAnonymous]
     public ActionResult<TokenResponse> Refresh([FromBody] RefreshRequest request)
@@ -112,6 +127,7 @@ public sealed class AuthController : ControllerBase
         return Ok(IssueTokens(user));
     }
 
+    /// <summary>Revoke refresh tokens to log the user out.</summary>
     [HttpPost("logout")]
     [Authorize]
     public IActionResult Logout([FromBody] RefreshRequest? request)
@@ -130,6 +146,7 @@ public sealed class AuthController : ControllerBase
         return NoContent();
     }
 
+    /// <summary>OAuth2 password grant: exchange credentials for access + refresh tokens.</summary>
     [HttpPost("token")]
     [AllowAnonymous]
     public async Task<ActionResult<TokenResponse>> Token(

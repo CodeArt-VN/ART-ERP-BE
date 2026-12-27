@@ -8,5 +8,8 @@ src/Services/CA.Identity/appsettings.json
 src/Services/CA.Gateway/appsettings.json
 src/Services/CA.TenantManagement/appsettings.json
 src/Services/CA.TenantManagement/appsettings.Development.json
+src/Services/CA.PM/appsettings.json
+src/Services/CA.MasterData/appsettings.json
+src/Services/CA.CRM/appsettings.json
 artifacts/
 .local/

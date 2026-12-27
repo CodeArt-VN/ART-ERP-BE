@@ -1,0 +1,22 @@
+# syntax=docker/dockerfile:1
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
+WORKDIR /src
+COPY Directory.Build.props Directory.Packages.props ./
+COPY src/Shared/CA.DAL/CA.DAL.csproj src/Shared/CA.DAL/
+COPY src/Shared/CA.Monitor/CA.Monitor.csproj src/Shared/CA.Monitor/
+COPY src/Services/CA.CRM/CA.CRM.csproj src/Services/CA.CRM/
+RUN dotnet restore src/Services/CA.CRM/CA.CRM.csproj
+COPY src/Shared/CA.DAL/ src/Shared/CA.DAL/
+COPY src/Shared/CA.Monitor/ src/Shared/CA.Monitor/
+COPY src/Services/CA.CRM/ src/Services/CA.CRM/
+COPY src/Services/CA.CRM/appsettings.Sample.json src/Services/CA.CRM/appsettings.json
+RUN dotnet publish src/Services/CA.CRM/CA.CRM.csproj -c Release -o /app --no-restore
+
+FROM mcr.microsoft.com/dotnet/aspnet:11.0 AS runtime
+WORKDIR /app
+COPY --from=build /app .
+ENV ASPNETCORE_URLS=http://+:8080
+ENV DOTNET_EnableDiagnostics=0
+EXPOSE 8080
+USER $APP_UID
+ENTRYPOINT ["dotnet", "CA.CRM.dll"]

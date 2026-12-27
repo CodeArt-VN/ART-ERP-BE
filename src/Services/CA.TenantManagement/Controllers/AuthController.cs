@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace CA.TenantManagement.Controllers;
 
+/// <summary>Authentication endpoint for tenant management client keys and refresh tokens.</summary>
 [ApiController]
 [AllowAnonymous]
 [Route("api/v1/auth")]
@@ -21,13 +22,20 @@ public sealed class AuthController : ControllerBase
         _refresh = refresh;
     }
 
+    /// <summary>Request payload for tenant authentication.</summary>
     public sealed class TokenRequest
     {
+        /// <summary>Grant type: "client_key" or "refresh_token".</summary>
         public string grant_type { get; set; } = string.Empty;
+
+        /// <summary>Client key (required for client_key grant).</summary>
         public string? client_key { get; set; }
+
+        /// <summary>Refresh token (required for refresh_token grant).</summary>
         public string? refresh_token { get; set; }
     }
 
+    /// <summary>Issue access and refresh tokens via client key or refresh token grant.</summary>
     [HttpPost("token")]
     public IActionResult Token([FromBody] TokenRequest? body)
     {

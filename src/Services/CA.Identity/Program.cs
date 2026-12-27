@@ -3,7 +3,7 @@ using System.Threading.RateLimiting;
 using CA.Monitor;
 using CA.Identity.Auth;
 using CA.Identity.Middleware;
-using ART.ERP.DAL;
+using CA.DAL;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -14,10 +14,14 @@ var builder = WebApplication.CreateBuilder(args);
 builder.AddCaMonitor("CA.Identity");
 
 builder.Services.AddControllers();
-builder.Services.AddOpenApi();
+builder.Services.AddOpenApi(options =>
+{
+    var xmlPath = Path.Combine(AppContext.BaseDirectory, "CA.Identity.xml");
+    if (File.Exists(xmlPath)) options.AddDocumentTransformer(new CA.Monitor.OpenApiXmlTransformer(xmlPath));
+});
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<ProblemDetailsExceptionHandler>();
-builder.Services.AddCodeArtData();
+builder.Services.AddCaDal();
 builder.Services.AddArtErpAuth(builder.Configuration);
 
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
@@ -137,6 +141,7 @@ app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
+app.MapOpenApi();
 
 app.Run();
 

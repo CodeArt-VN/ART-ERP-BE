@@ -12,11 +12,17 @@ BE_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 IDENTITY_CSPROJ="$BE_ROOT/src/Services/CA.Identity/CA.Identity.csproj"
 GATEWAY_CSPROJ="$BE_ROOT/src/Services/CA.Gateway/CA.Gateway.csproj"
 TENANT_MGMT_CSPROJ="$BE_ROOT/src/Services/CA.TenantManagement/CA.TenantManagement.csproj"
+PM_CSPROJ="$BE_ROOT/src/Services/CA.PM/CA.PM.csproj"
+MASTERDATA_CSPROJ="$BE_ROOT/src/Services/CA.MasterData/CA.MasterData.csproj"
+CRM_CSPROJ="$BE_ROOT/src/Services/CA.CRM/CA.CRM.csproj"
 
 BE_URL="${ART_ERP_BE_URL:-http://127.0.0.1:5080}"
 HEALTH_URL="${BE_URL%/}/health"
 GATEWAY_URL="${ART_ERP_GATEWAY_URL:-http://127.0.0.1:5100}/health"
 TENANT_URL="${ART_ERP_TENANT_URL:-http://127.0.0.1:5081}/health"
+PM_URL="${ART_ERP_PM_URL:-http://127.0.0.1:5082}/health"
+MASTERDATA_URL="${ART_ERP_MASTERDATA_URL:-http://127.0.0.1:5084}/health"
+CRM_URL="${ART_ERP_CRM_URL:-http://127.0.0.1:5085}/health"
 
 health_code() {
   curl -s -o /dev/null -w '%{http_code}' --max-time 3 "$HEALTH_URL" || true
@@ -28,6 +34,18 @@ gateway_code() {
 
 tenant_code() {
   curl -s -o /dev/null -w '%{http_code}' --max-time 3 "$TENANT_URL" || true
+}
+
+pm_code() {
+  curl -s -o /dev/null -w '%{http_code}' --max-time 3 "$PM_URL" || true
+}
+
+masterdata_code() {
+  curl -s -o /dev/null -w '%{http_code}' --max-time 3 "$MASTERDATA_URL" || true
+}
+
+crm_code() {
+  curl -s -o /dev/null -w '%{http_code}' --max-time 3 "$CRM_URL" || true
 }
 
 probe() {
@@ -63,14 +81,54 @@ probe_tenant() {
   return 1
 }
 
+probe_pm() {
+  local code
+  code="$(pm_code)"
+  if [[ "$code" == "200" ]]; then
+    echo "CA.PM up  $PM_URL"
+    return 0
+  fi
+  echo "CA.PM down  $PM_URL  http=${code:-none}"
+  return 1
+}
+
+probe_masterdata() {
+  local code
+  code="$(masterdata_code)"
+  if [[ "$code" == "200" ]]; then
+    echo "CA.MasterData up  $MASTERDATA_URL"
+    return 0
+  fi
+  echo "CA.MasterData down  $MASTERDATA_URL  http=${code:-none}"
+  return 1
+}
+
+probe_crm() {
+  local code
+  code="$(crm_code)"
+  if [[ "$code" == "200" ]]; then
+    echo "CA.CRM up  $CRM_URL"
+    return 0
+  fi
+  echo "CA.CRM down  $CRM_URL  http=${code:-none}"
+  return 1
+}
+
 if [[ "${1:-}" == "--health" || "${1:-}" == "health" ]]; then
+  set +e
   probe
   exit_code=$?
   probe_gateway
   gw_exit=$?
   probe_tenant
   tm_exit=$?
-  exit $(( exit_code | gw_exit | tm_exit ))
+  probe_pm
+  pm_exit=$?
+  probe_masterdata
+  md_exit=$?
+  probe_crm
+  crm_exit=$?
+  exit $(( exit_code | gw_exit | tm_exit | pm_exit | md_exit | crm_exit ))
 fi
 
 if [[ "${1:-}" == "-h" || "${1:-}" == "--help" || "${1:-}" == "help" ]]; then
@@ -104,7 +162,7 @@ if [[ ! -f "$TENANT_MGMT_CSPROJ" ]]; then
 fi
 
 # Kill any existing processes on our ports
-for PORT in 5080 5100 5081; do
+for PORT in 5080 5100 5081 5082 5084 5085; do
   PID_ON_PORT=$(lsof -ti :$PORT 2>/dev/null || true)
   if [[ -n "$PID_ON_PORT" ]]; then
     echo ">> Killing existing process on port $PORT (PIDs: $PID_ON_PORT)"
@@ -114,13 +172,13 @@ for PORT in 5080 5100 5081; do
 done
 
 # Check if all services are already running
-if probe && probe_gateway && probe_tenant; then
+if probe && probe_gateway && probe_tenant && probe_pm && probe_masterdata && probe_crm; then
   echo "All services already running — do not start a second instance."
   exit 0
 fi
 
 # Ensure appsettings.json exists for each service
-for SVC_DIR in "CA.Identity" "CA.Gateway" "CA.TenantManagement"; do
+for SVC_DIR in "CA.Identity" "CA.Gateway" "CA.TenantManagement" "CA.PM" "CA.MasterData" "CA.CRM"; do
   SVC_PATH="$BE_ROOT/src/Services/$SVC_DIR"
   if [[ ! -f "$SVC_PATH/appsettings.json" ]]; then
     if [[ -f "$SVC_PATH/appsettings.Sample.json" ]]; then
@@ -142,8 +200,8 @@ cd "$BE_ROOT/src/Services/CA.Identity"
 dotnet run --project "$IDENTITY_CSPROJ" --launch-profile http &
 PID_IDENTITY=$!
 
-# Start CA.Gateway (port 5081) in background
-echo ">> Starting CA.Gateway on port 5081..."
+# Start CA.Gateway (port 5100) in background
+echo ">> Starting CA.Gateway on port 5100..."
 cd "$BE_ROOT/src/Services/CA.Gateway"
 dotnet run --project "$GATEWAY_CSPROJ" --launch-profile http &
 PID_GATEWAY=$!
@@ -154,7 +212,23 @@ cd "$BE_ROOT/src/Services/CA.TenantManagement"
 dotnet run --project "$TENANT_MGMT_CSPROJ" --launch-profile http &
 PID_TENANT=$!
 
-echo ">> PIDs: Identity=$PID_IDENTITY Gateway=$PID_GATEWAY Tenant=$PID_TENANT"
+# Start CA.PM (port 5082) in background
+echo ">> Starting CA.PM on port 5082..."
+cd "$BE_ROOT/src/Services/CA.PM"
+dotnet run --project "$PM_CSPROJ" --launch-profile http &
+PID_PM=$!
+
+echo ">> Starting CA.MasterData on port 5084..."
+cd "$BE_ROOT/src/Services/CA.MasterData"
+dotnet run --project "$MASTERDATA_CSPROJ" --launch-profile http &
+PID_MASTERDATA=$!
+
+echo ">> Starting CA.CRM on port 5085..."
+cd "$BE_ROOT/src/Services/CA.CRM"
+dotnet run --project "$CRM_CSPROJ" --launch-profile http &
+PID_CRM=$!
+
+echo ">> PIDs: Identity=$PID_IDENTITY Gateway=$PID_GATEWAY Tenant=$PID_TENANT PM=$PID_PM MasterData=$PID_MASTERDATA CRM=$PID_CRM"
 echo ">> Waiting for services to be ready..."
 
 # Wait for all services to be healthy
@@ -168,12 +242,18 @@ while [[ $ELAPSED -lt $MAX_WAIT ]]; do
   health_code >/dev/null 2>&1 && healthy=$((healthy + 1))
   gateway_code >/dev/null 2>&1 && healthy=$((healthy + 1))
   tenant_code >/dev/null 2>&1 && healthy=$((healthy + 1))
+  pm_code >/dev/null 2>&1 && healthy=$((healthy + 1))
+  masterdata_code >/dev/null 2>&1 && healthy=$((healthy + 1))
+  crm_code >/dev/null 2>&1 && healthy=$((healthy + 1))
 
-  if [[ $healthy -eq 3 ]]; then
+  if [[ $healthy -eq 6 ]]; then
     echo ">> All services ready after ${ELAPSED}s"
     echo ">> CA.Identity    : $BE_URL"
     echo ">> CA.Gateway     : $GATEWAY_URL"
     echo ">> CA.TenantMgmt  : $TENANT_URL"
+    echo ">> CA.PM          : $PM_URL"
+    echo ">> CA.MasterData  : $MASTERDATA_URL"
+    echo ">> CA.CRM         : $CRM_URL"
     echo ">> Press Ctrl+C to stop all services"
 
     # Wait for any process to exit
@@ -183,5 +263,5 @@ while [[ $ELAPSED -lt $MAX_WAIT ]]; do
 done
 
 echo ">> Timeout waiting for services to start"
-kill $PID_IDENTITY $PID_GATEWAY $PID_TENANT 2>/dev/null || true
+kill $PID_IDENTITY $PID_GATEWAY $PID_TENANT $PID_PM $PID_MASTERDATA $PID_CRM 2>/dev/null || true
 exit 1

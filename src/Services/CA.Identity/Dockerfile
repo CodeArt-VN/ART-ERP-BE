@@ -1,12 +1,12 @@
 # syntax=docker/dockerfile:1
 FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 WORKDIR /src
-COPY Directory.Build.props ./
-COPY src/Shared/ART.ERP.DAL/ART.ERP.DAL.csproj src/Shared/ART.ERP.DAL/
+COPY Directory.Build.props Directory.Packages.props ./
+COPY src/Shared/CA.DAL/CA.DAL.csproj src/Shared/CA.DAL/
 COPY src/Shared/CA.Monitor/CA.Monitor.csproj src/Shared/CA.Monitor/
 COPY src/Services/CA.Identity/CA.Identity.csproj src/Services/CA.Identity/
 RUN dotnet restore src/Services/CA.Identity/CA.Identity.csproj
-COPY src/Shared/ART.ERP.DAL/ src/Shared/ART.ERP.DAL/
+COPY src/Shared/CA.DAL/ src/Shared/CA.DAL/
 COPY src/Shared/CA.Monitor/ src/Shared/CA.Monitor/
 COPY src/Services/CA.Identity/ src/Services/CA.Identity/
 COPY src/Services/CA.Identity/appsettings.Sample.json src/Services/CA.Identity/appsettings.json

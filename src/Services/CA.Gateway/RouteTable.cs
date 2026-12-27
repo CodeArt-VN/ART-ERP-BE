@@ -1,86 +1,206 @@
+using System.Text.Json;
+
 namespace CA.Gateway;
 
 /// <summary>
-/// Matches method + path against the new-BE route list. Everything else goes to the old BE.
-/// Supports domain-based routing override.
+/// Matches method + path against the aggregated OpenAPI catalog.
+/// A hit selects the owning new-BE service; everything else goes to the old BE.
 /// </summary>
-public sealed class RouteTable
+public sealed class RouteTable : IDisposable
 {
-    private readonly HashSet<string> _exact;
-    private readonly List<(string Method, string Prefix)> _prefixes;
-    private readonly Dictionary<string, bool> _domainRoutes;
-
-    public RouteTable(IEnumerable<string> routes, Dictionary<string, bool>? domainRoutes = null)
+    private static readonly HashSet<string> HttpMethods = new(StringComparer.OrdinalIgnoreCase)
     {
-        _exact = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        _prefixes = [];
-        _domainRoutes = domainRoutes ?? new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"
+    };
 
-        foreach (var raw in routes)
+    private readonly List<RouteEntry> _routes;
+    private readonly CancellationTokenSource _cts = new();
+
+    private RouteTable(List<RouteEntry> routes)
+    {
+        _routes = routes;
+    }
+
+    public int Count => _routes.Count;
+
+    /// <summary>
+    /// Load RouteTable from a pre-merged OpenAPI JSON string (cached in memory).
+    /// </summary>
+    public static RouteTable Load(string openApiJson)
+    {
+        if (string.IsNullOrWhiteSpace(openApiJson))
+            throw new InvalidOperationException("OpenAPI catalog is empty.");
+
+        using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(openApiJson));
+        using var doc = JsonDocument.Parse(stream, new JsonDocumentOptions
         {
-            if (string.IsNullOrWhiteSpace(raw) || raw.Trim() == "*")
+            CommentHandling = JsonCommentHandling.Skip,
+            AllowTrailingCommas = true
+        });
+
+        if (!doc.RootElement.TryGetProperty("paths", out var paths) || paths.ValueKind != JsonValueKind.Object)
+            throw new InvalidOperationException("OpenAPI catalog has no paths.");
+
+        var routes = ParseRoutes(doc.RootElement);
+        if (routes.Count == 0)
+            throw new InvalidOperationException("OpenAPI catalog has no routable paths.");
+
+        return new RouteTable(routes);
+    }
+
+    /// <summary>
+    /// Refresh routes from a new OpenAPI JSON string without disposing the instance.
+    /// </summary>
+    public void Refresh(string openApiJson)
+    {
+        var routes = ParseRoutes(JsonDocument.Parse(openApiJson, new JsonDocumentOptions
+        {
+            CommentHandling = JsonCommentHandling.Skip,
+            AllowTrailingCommas = true
+        }).RootElement);
+
+        lock (_routes)
+        {
+            _routes.Clear();
+            _routes.AddRange(routes);
+        }
+    }
+
+    public RouteMatch? Match(string method, PathString path)
+    {
+        var normalized = NormalizePath(path.Value ?? "/");
+        var segments = Split(normalized);
+        var verb = method.ToUpperInvariant();
+
+        RouteEntry? best;
+        lock (_routes)
+        {
+            best = null;
+            foreach (var route in _routes)
             {
+                if (!string.Equals(route.Method, verb, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                if (!SegmentsMatch(route.Segments, segments))
+                    continue;
+
+                if (best is null || route.Specificity > best.Specificity)
+                    best = route;
+            }
+        }
+
+        return best is null ? null : new RouteMatch(best.Service, best.Template);
+    }
+
+    private static List<RouteEntry> ParseRoutes(JsonElement root)
+    {
+        var routes = new List<RouteEntry>();
+
+        if (!root.TryGetProperty("paths", out var paths) || paths.ValueKind != JsonValueKind.Object)
+            return routes;
+
+        foreach (var pathProp in paths.EnumerateObject())
+        {
+            var template = NormalizePath(pathProp.Name);
+            if (IsGatewayOwnedHealth(template))
+                continue;
+
+            if (pathProp.Value.ValueKind != JsonValueKind.Object)
+                continue;
+
+            var pathService = ReadService(pathProp.Value);
+            foreach (var op in pathProp.Value.EnumerateObject())
+            {
+                if (!HttpMethods.Contains(op.Name))
+                    continue;
+
+                var service = ReadService(op.Value) ?? pathService;
+                if (string.IsNullOrWhiteSpace(service))
+                    continue; // skip entries without x-art-service
+
+                routes.Add(new RouteEntry(op.Name.ToUpperInvariant(), template, Split(template), service));
+            }
+        }
+
+        return routes;
+    }
+
+    private static bool SegmentsMatch(string[] template, string[] actual)
+    {
+        if (template.Length != actual.Length)
+            return false;
+
+        for (var i = 0; i < template.Length; i++)
+        {
+            if (IsParameter(template[i]))
+            {
+                if (actual[i].Length == 0)
+                    return false;
                 continue;
             }
 
-            var parts = raw.Trim().Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
-            if (parts.Length != 2)
-            {
-                throw new InvalidOperationException($"Invalid gateway route '{raw}'. Use 'METHOD /path'.");
-            }
-
-            var method = parts[0].ToUpperInvariant();
-            var path = NormalizePath(parts[1]);
-            if (path.EndsWith("/*", StringComparison.Ordinal))
-            {
-                _prefixes.Add((method, path[..^1]));
-            }
-            else
-            {
-                _exact.Add(method + " " + path);
-            }
+            if (!string.Equals(template[i], actual[i], StringComparison.OrdinalIgnoreCase))
+                return false;
         }
+
+        return true;
     }
 
-    public bool IsNewBe(string method, PathString path, string? host = null)
+    private static bool IsParameter(string segment)
+        => segment.Length >= 2 && segment[0] == '{' && segment[^1] == '}';
+
+    private static string[] Split(string path)
+        => path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+
+    private static string? ReadService(JsonElement element)
     {
-        // Domain-based routing override
-        if (!string.IsNullOrEmpty(host) && _domainRoutes.TryGetValue(host, out var forceNew))
+        if (element.ValueKind == JsonValueKind.Object
+            && element.TryGetProperty("x-art-service", out var value)
+            && value.ValueKind == JsonValueKind.String)
         {
-            if (forceNew)
-            {
-                return true;
-            }
-            return false;
+            var service = value.GetString();
+            return string.IsNullOrWhiteSpace(service) ? null : service.Trim();
         }
 
-        var normalized = NormalizePath(path.Value ?? "/");
-        var key = method.ToUpperInvariant() + " " + normalized;
-        if (_exact.Contains(key))
-        {
-            return true;
-        }
-
-        foreach (var prefix in _prefixes)
-        {
-            if (string.Equals(prefix.Method, method, StringComparison.OrdinalIgnoreCase)
-                && normalized.StartsWith(prefix.Prefix, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-        }
-
-        return false;
+        return null;
     }
+
+    private static bool IsGatewayOwnedHealth(string path)
+        => path.Equals("/health", StringComparison.OrdinalIgnoreCase)
+           || path.StartsWith("/health/", StringComparison.OrdinalIgnoreCase);
 
     private static string NormalizePath(string path)
     {
         if (string.IsNullOrWhiteSpace(path))
-        {
             return "/";
-        }
 
         var value = path.StartsWith('/') ? path : "/" + path;
         return value.Length > 1 ? value.TrimEnd('/') : value;
     }
+
+    public void Dispose()
+    {
+        _cts.Cancel();
+        _cts.Dispose();
+    }
+
+    private sealed class RouteEntry
+    {
+        public RouteEntry(string method, string template, string[] segments, string service)
+        {
+            Method = method;
+            Template = template;
+            Segments = segments;
+            Service = service;
+            Specificity = segments.Count(segment => !IsParameter(segment));
+        }
+
+        public string Method { get; }
+        public string Template { get; }
+        public string[] Segments { get; }
+        public string Service { get; }
+        public int Specificity { get; }
+    }
 }
+
+public sealed record RouteMatch(string Service, string Template);
