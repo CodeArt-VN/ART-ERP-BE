@@ -21,6 +21,7 @@ var xmlPath = Path.Combine(AppContext.BaseDirectory, "CA.PM.xml");
 builder.Services.AddOpenApi(options =>
 {
     if (File.Exists(xmlPath)) options.AddDocumentTransformer(new CA.Monitor.OpenApiXmlTransformer(xmlPath));
+    options.AddDocumentTransformer(new CA.Monitor.OpenApiServiceTransformer("CA.PM"));
 });
 builder.Services.ConfigureHttpJsonOptions(options => options.SerializerOptions.PropertyNamingPolicy = null);
 builder.Services.AddProblemDetails();

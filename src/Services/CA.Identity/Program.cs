@@ -18,6 +18,7 @@ builder.Services.AddOpenApi(options =>
 {
     var xmlPath = Path.Combine(AppContext.BaseDirectory, "CA.Identity.xml");
     if (File.Exists(xmlPath)) options.AddDocumentTransformer(new CA.Monitor.OpenApiXmlTransformer(xmlPath));
+    options.AddDocumentTransformer(new CA.Monitor.OpenApiServiceTransformer("CA.Identity"));
 });
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<ProblemDetailsExceptionHandler>();

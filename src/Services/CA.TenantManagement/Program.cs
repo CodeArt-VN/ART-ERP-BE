@@ -26,6 +26,7 @@ var xmlPath = Path.Combine(AppContext.BaseDirectory, "CA.TenantManagement.xml");
 builder.Services.AddOpenApi(options =>
 {
     if (File.Exists(xmlPath)) options.AddDocumentTransformer(new CA.Monitor.OpenApiXmlTransformer(xmlPath));
+    options.AddDocumentTransformer(new CA.Monitor.OpenApiServiceTransformer("CA.TenantManagement"));
 });
 
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];

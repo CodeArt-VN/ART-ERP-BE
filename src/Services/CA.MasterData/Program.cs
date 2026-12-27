@@ -14,6 +14,7 @@ builder.Services.AddOpenApi(options =>
 {
     var xmlPath = Path.Combine(AppContext.BaseDirectory, "CA.MasterData.xml");
     if (File.Exists(xmlPath)) options.AddDocumentTransformer(new CA.Monitor.OpenApiXmlTransformer(xmlPath));
+    options.AddDocumentTransformer(new CA.Monitor.OpenApiServiceTransformer("CA.MasterData"));
 });
 builder.Services.AddCaDal();
 builder.Services.AddMasterDataAuth(builder.Configuration);
