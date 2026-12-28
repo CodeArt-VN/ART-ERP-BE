@@ -4,4 +4,8 @@
     <ProjectReference Include="..\..\Shared\CA.DAL\CA.DAL.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Update="Scripts\*.sql" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

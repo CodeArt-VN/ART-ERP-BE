@@ -7,6 +7,12 @@ namespace CA.DAL;
 /// </summary>
 public interface IDataAccess : IAsyncDisposable
 {
+    /// <summary>Tenant id of the current scope.</summary>
+    string TenantId { get; }
+
+    /// <summary>DAL options of the current scope.</summary>
+    DalOptions Options { get; }
+
     /// <summary>Runs a query and maps every row to <typeparamref name="T"/>.</summary>
     /// <typeparam name="T">Row type.</typeparam>
     /// <param name="sql">SQL text.</param>

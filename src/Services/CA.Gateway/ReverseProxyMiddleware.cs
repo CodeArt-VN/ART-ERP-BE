@@ -138,6 +138,7 @@ public sealed class ReverseProxyMiddleware
         {
             request.Headers.TryAddWithoutValidation("TenantId", tenantId);
             request.Headers.TryAddWithoutValidation("X-Tenant-Id", tenantId);
+            context.Items[CA.Monitor.TenantLogEnricher.ItemKey] = tenantId;
         }
 
         // W3C traceparent is injected by OpenTelemetry HttpClient instrumentation.

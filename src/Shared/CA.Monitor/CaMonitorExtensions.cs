@@ -32,17 +32,28 @@ public static class CaMonitorExtensions
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddSingleton<TenantLogEnricher>();
 
+        var lokiEndpoint = LokiLogging.ResolveEndpoint(builder.Configuration);
+
         builder.Host.UseSerilog((context, services, configuration) =>
         {
             configuration
                 .ReadFrom.Configuration(context.Configuration)
                 .ReadFrom.Services(services)
                 .Enrich.FromLogContext()
+                .Enrich.WithProperty("Service", resolvedName)
                 .Enrich.With(new ActivityTraceEnricher())
                 .Enrich.With(services.GetRequiredService<TenantLogEnricher>())
                 .WriteTo.Console(new CompactJsonFormatter());
 
-            // Loki sink stays off until a maintained package without Newtonsoft.Json 12.0.3 is available.
+            if (lokiEndpoint is not null)
+            {
+                LokiLogging.Configure(
+                    configuration,
+                    context.Configuration,
+                    lokiEndpoint,
+                    resolvedName,
+                    context.HostingEnvironment);
+            }
         });
 
         var otlpEndpoint = ResolveOtlpEndpoint(builder.Configuration);
@@ -58,7 +69,16 @@ public static class CaMonitorExtensions
                         options.Filter = httpContext =>
                             !httpContext.Request.Path.StartsWithSegments("/health");
                     })
-                    .AddHttpClientInstrumentation(options => options.RecordException = true)
+                    .AddHttpClientInstrumentation(options =>
+                    {
+                        options.RecordException = true;
+                        if (lokiEndpoint is not null)
+                        {
+                            // Do not trace the background pushes of the Loki sink.
+                            options.FilterHttpRequestMessage = request =>
+                                request.RequestUri?.AbsolutePath.EndsWith(LokiLogging.PushPath, StringComparison.OrdinalIgnoreCase) != true;
+                        }
+                    })
                     .AddSqlClientInstrumentation(options => options.RecordException = true);
 
                 if (!string.IsNullOrWhiteSpace(otlpEndpoint))

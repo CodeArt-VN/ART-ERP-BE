@@ -25,4 +25,5 @@ docker compose up --build -d
 echo "API     http://127.0.0.1:5080/health"
 echo "Gateway http://127.0.0.1:5100/health"
 echo "Tempo   http://127.0.0.1:3200"
+echo "Loki    http://127.0.0.1:3100"
 echo "Grafana http://127.0.0.1:3000"

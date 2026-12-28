@@ -26,6 +26,22 @@ public sealed class ProblemDetailsExceptionHandler : IExceptionHandler
         Exception exception,
         CancellationToken cancellationToken)
     {
+        if (exception is CA.Identity.Infrastructure.SessionConflictException)
+        {
+            httpContext.Response.StatusCode = StatusCodes.Status409Conflict;
+            return await _problemDetailsService.TryWriteAsync(new ProblemDetailsContext
+            {
+                HttpContext = httpContext,
+                ProblemDetails = new ProblemDetails
+                {
+                    Status = StatusCodes.Status409Conflict,
+                    Title = "Conflict",
+                    Detail = "The account changed during sign-in. Sign in again.",
+                    Instance = httpContext.Request.Path
+                }
+            });
+        }
+
         _logger.LogError(exception, "Unhandled exception for {Method} {Path}",
             httpContext.Request.Method,
             httpContext.Request.Path);

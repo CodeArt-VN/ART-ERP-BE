@@ -1,8 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <ItemGroup>
     <ProjectReference Include="..\..\Shared\CA.DAL\CA.DAL.csproj" />
-  </ItemGroup>
-  <ItemGroup>
-    <None Update="Schema\schema.sql" CopyToOutputDirectory="PreserveNewest" />
+    <ProjectReference Include="..\..\Shared\CA.Auth\CA.Auth.csproj" />
   </ItemGroup>
 </Project>

@@ -10,32 +10,40 @@ data:
     datasources:
       - name: Tempo
         type: tempo
+        uid: tempo
         access: proxy
         url: http://tempo:3200
         isDefault: false
         jsonData:
-          tracesToLogs:
-            datasourceUid: Loki
+          tracesToLogsV2:
+            datasourceUid: loki
+            spanStartTimeShift: "-1m"
+            spanEndTimeShift: "1m"
+            customQuery: true
+            query: '{service_name=~".+"} | TraceId="$${__trace.traceId}"'
           serviceMap:
-            datasourceUid: Loki
+            datasourceUid: prometheus
           nodeGraph:
             enabled: true
 
       - name: Loki
         type: loki
+        uid: loki
         access: proxy
         url: http://loki:3100
         isDefault: false
         jsonData:
           maxLines: 1000
           derivedFields:
-            - name: TraceID
-              matcherRegex: '"traceId"\\s*:\\s*"([a-f0-9]{32})"'
+            - name: TraceId
+              matcherType: label
+              matcherRegex: TraceId
               url: '$${__value.raw}'
-              datasourceUid: Tempo
+              datasourceUid: tempo
 
       - name: Prometheus
         type: prometheus
+        uid: prometheus
         access: proxy
         url: http://prometheus:9090
         isDefault: true

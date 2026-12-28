@@ -52,4 +52,25 @@ public sealed class DalOptions
 
     /// <summary>Maximum number of cached query results across all tenants.</summary>
     public int QueryCacheMaxEntries { get; set; } = 20000;
+
+    /// <summary>Maximum nesting depth of a filter tree.</summary>
+    public int MaxFilterDepth { get; set; } = 5;
+
+    /// <summary>Maximum number of conditions in one filter tree.</summary>
+    public int MaxFilterConditions { get; set; } = 100;
+
+    /// <summary>Maximum number of values in one <c>IN</c> condition.</summary>
+    public int MaxInValues { get; set; } = 2000;
+
+    /// <summary>Page size used when <c>Take</c> is omitted.</summary>
+    public int DefaultTake { get; set; } = 200;
+
+    /// <summary>Largest page size. Larger requests are clamped to this value.</summary>
+    public int MaxTake { get; set; } = 50000;
+
+    /// <summary>Maximum number of ids in one batch delete or disable call.</summary>
+    public int MaxBatchIds { get; set; } = 10000;
+
+    /// <summary>Logs who changed which fields after a CRUD update commits.</summary>
+    public bool LogChanges { get; set; } = true;
 }

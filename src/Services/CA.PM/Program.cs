@@ -1,41 +1,29 @@
+using System.Reflection;
+using CA.Auth;
 using CA.DAL;
 using CA.Monitor;
-using CA.PM.Auth;
-using CA.PM.Data;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.Data.SqlClient;
 using Serilog;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.AddCaMonitor("CA.PM");
 builder.WebHost.ConfigureKestrel(options => options.AddServerHeader = false);
-
-builder.Services.ConfigureHttpJsonOptions(options =>
-{
-    options.SerializerOptions.PropertyNamingPolicy = null;
-});
-
-var xmlPath = Path.Combine(AppContext.BaseDirectory, "CA.PM.xml");
+builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi(options =>
 {
+    var xmlPath = Path.Combine(AppContext.BaseDirectory, "CA.PM.xml");
     if (File.Exists(xmlPath)) options.AddDocumentTransformer(new CA.Monitor.OpenApiXmlTransformer(xmlPath));
     options.AddDocumentTransformer(new CA.Monitor.OpenApiServiceTransformer("CA.PM"));
 });
-builder.Services.ConfigureHttpJsonOptions(options => options.SerializerOptions.PropertyNamingPolicy = null);
-builder.Services.AddProblemDetails();
 builder.Services.AddCaDal();
-builder.Services.AddSingleton<PMData>();
-builder.Services.AddPmAuth(builder.Configuration);
+builder.Services.AddCaAuth(builder.Configuration);
+builder.Services.ConfigureHttpJsonOptions(options => options.SerializerOptions.PropertyNamingPolicy = null);
 
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
 builder.Services.AddCors(options =>
 {
     options.AddDefaultPolicy(policy =>
-    {
-        policy.WithOrigins(allowedOrigins)
-            .AllowAnyHeader()
-            .AllowAnyMethod();
-    });
+        policy.WithOrigins(allowedOrigins).AllowAnyHeader().AllowAnyMethod());
 });
 
 var app = builder.Build();
@@ -46,22 +34,23 @@ app.UseAuthorization();
 app.UseCaTenantContext();
 
 app.MapGet("/health/live", () => Results.Ok(new { status = "live" })).AllowAnonymous();
+app.MapGet("/health", Ready).AllowAnonymous();
 app.MapGet("/health/ready", Ready).AllowAnonymous();
-app.MapGet("/health", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
 
-// Auto-discover all Features with static Map(IEndpointRouteBuilder) method
-foreach (var type in typeof(Program).Assembly.GetTypes()
-    .Where(t => t.Namespace == "CA.PM.Features" && !t.IsAbstract && !t.IsInterface)
-    .Where(t => t.GetMethod("Map", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static, null, [typeof(IEndpointRouteBuilder)], null) is not null))
+app.MapCrudFeatures(typeof(Program).Assembly, "CA.PM.Features", "/api/v1/PM");
+
+var featureMaps = typeof(Program).Assembly.GetTypes()
+    .Where(t => t.Namespace is { } ns && (ns == "CA.PM.Features" || ns.StartsWith("CA.PM.Features.", StringComparison.Ordinal)))
+    .Select(t => t.GetMethod("Map", BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly, [typeof(IEndpointRouteBuilder)]))
+    .OfType<MethodInfo>()
+    .OrderBy(m => m.DeclaringType!.FullName, StringComparer.Ordinal);
+foreach (var map in featureMaps)
 {
-    var map = type.GetMethod("Map")!;
-    if (map.ReturnType == typeof(Task))
-        await (Task)map.Invoke(null, [app])!;
-    else
-        map.Invoke(null, [app]);
+    map.Invoke(null, [app]);
 }
 
 app.MapOpenApi();
+
 app.Run();
 Log.CloseAndFlush();
 
@@ -69,7 +58,9 @@ static async Task<IResult> Ready(IConfiguration config, CancellationToken cancel
 {
     var cs = config.GetConnectionString("Default") ?? config.GetConnectionString("Catalog");
     if (string.IsNullOrWhiteSpace(cs))
+    {
         return Results.Json(new { status = "unready" }, statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
 
     try
     {

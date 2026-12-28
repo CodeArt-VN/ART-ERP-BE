@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text;
 using CA.Monitor;
 using CA.TenantManagement.Auth;
@@ -5,16 +6,15 @@ using CA.TenantManagement.Data;
 using CA.TenantManagement.Seed;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.Data.SqlClient;
 using Microsoft.IdentityModel.Tokens;
 using Serilog;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.AddCaMonitor("CA.TenantManagement");
 
-builder.Services.AddControllers().AddJsonOptions(options =>
-{
-    options.JsonSerializerOptions.PropertyNamingPolicy = null;
-});
+builder.Services.AddProblemDetails();
+builder.Services.ConfigureHttpJsonOptions(options => options.SerializerOptions.PropertyNamingPolicy = null);
 builder.Services.AddSingleton<CatalogSql>();
 builder.Services.AddSingleton<CatalogStore>();
 builder.Services.AddSingleton<ManageJwt>();
@@ -102,10 +102,47 @@ app.UseArtErpTraceHeaders();
 app.UseCors();
 app.UseAuthentication();
 app.UseAuthorization();
-app.MapControllers();
+
+app.MapGet("/health/live", () => Results.Ok(new { status = "live" })).AllowAnonymous();
+app.MapGet("/health", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
+app.MapGet("/health/ready", Ready).AllowAnonymous();
+
+var featureMaps = typeof(Program).Assembly.GetTypes()
+    .Where(t => t.Namespace is { } ns && (ns == "CA.TenantManagement.Features" || ns.StartsWith("CA.TenantManagement.Features.", StringComparison.Ordinal)))
+    .Select(t => t.GetMethod("Map", BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly, [typeof(IEndpointRouteBuilder)]))
+    .OfType<MethodInfo>()
+    .OrderBy(m => m.DeclaringType!.FullName, StringComparer.Ordinal);
+foreach (var map in featureMaps)
+{
+    map.Invoke(null, [app]);
+}
+
 app.MapOpenApi();
 app.Run();
 
 Log.CloseAndFlush();
+
+static async Task<IResult> Ready(IConfiguration config, CancellationToken cancellationToken)
+{
+    var cs = config.GetConnectionString("Catalog");
+    if (string.IsNullOrWhiteSpace(cs))
+    {
+        return Results.Json(new { status = "unready" }, statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+
+    try
+    {
+        await using var connection = new SqlConnection(cs);
+        await connection.OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT 1";
+        await command.ExecuteScalarAsync(cancellationToken);
+        return Results.Ok(new { status = "ready" });
+    }
+    catch
+    {
+        return Results.Json(new { status = "unready" }, statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+}
 
 public partial class Program;

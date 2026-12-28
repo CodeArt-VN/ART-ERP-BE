@@ -45,6 +45,12 @@ public sealed class DapperDataAccess : IDataAccess
     }
 
     /// <inheritdoc />
+    public string TenantId => _tenantContext.TenantId;
+
+    /// <inheritdoc />
+    public DalOptions Options => _options;
+
+    /// <inheritdoc />
     public Task<IReadOnlyList<T>> QueryAsync<T>(
         string sql,
         object? param = null,

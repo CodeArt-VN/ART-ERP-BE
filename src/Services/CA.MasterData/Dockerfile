@@ -18,5 +18,6 @@ COPY --from=build /app .
 ENV ASPNETCORE_URLS=http://+:8080
 ENV DOTNET_EnableDiagnostics=0
 EXPOSE 8080
+RUN mkdir -p /app/logs && chown $APP_UID /app/logs
 USER $APP_UID
 ENTRYPOINT ["dotnet", "CA.MasterData.dll"]

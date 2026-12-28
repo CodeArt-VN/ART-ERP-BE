@@ -20,19 +20,20 @@ services:
       dockerfile: src/Services/CA.Identity/Dockerfile
     environment:
       ASPNETCORE_ENVIRONMENT: Development
-      ConnectionStrings__Default: "Server=db;Database=ART_ERP;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=True;"
+      ConnectionStrings__Default: "Server=localhost;Database=ART_ERP;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=True;"
       Jwt__Issuer: "CA.Identity"
       Jwt__Audience: "ART.ERP.Client"
       Jwt__SecretKey: "${JWT_SECRET_KEY:?Set JWT_SECRET_KEY}"
       OTEL_SERVICE_NAME: "CA.Identity"
       OTEL_EXPORTER_OTLP_ENDPOINT: "http://tempo:4317"
+      Loki__Endpoint: "http://loki:3100"
+    volumes:
+      - erp-logs:/app/logs
     ports:
       - "5080:8080"
     depends_on:
-      db:
-        condition: service_healthy
-      tempo:
-        condition: service_started
+      - tempo
+      - loki
 
   gateway:
     build:
@@ -44,11 +45,15 @@ services:
       Gateway__OldBeBaseUrl: "${OLD_BE_BASE_URL:-}"
       OTEL_SERVICE_NAME: "CA.Gateway"
       OTEL_EXPORTER_OTLP_ENDPOINT: "http://tempo:4317"
+      Loki__Endpoint: "http://loki:3100"
+    volumes:
+      - erp-logs:/app/logs
     ports:
       - "5100:8080"
     depends_on:
       - api
       - tempo
+      - loki
 
   tempo:
     image: grafana/tempo:2.7.2
@@ -60,6 +65,16 @@ services:
       - "3200:3200"
       - "4317:4317"
       - "4318:4318"
+
+  loki:
+    image: grafana/loki:3.5.0
+    command: ["-config.file=/etc/loki/loki.yaml"]
+    volumes:
+      - ./deploy/observability/loki.yaml:/etc/loki/loki.yaml:ro
+      - erp-loki:/loki
+    ports:
+      # Loki has no auth here, so expose it to the host only.
+      - "127.0.0.1:3100:3100"
 
   grafana:
     image: grafana/grafana:11.5.2
@@ -73,7 +88,10 @@ services:
       - "3000:3000"
     depends_on:
       - tempo
+      - loki
 
 volumes:
   erp-sql:
   erp-tempo:
+  erp-loki:
+  erp-logs:

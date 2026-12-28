@@ -4,6 +4,7 @@ using System.Text;
 using System.Threading.RateLimiting;
 using CA.DAL;
 using CA.Identity.Auth;
+using CA.Identity.Infrastructure;
 using CA.Identity.Middleware;
 using CA.Monitor;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -26,6 +27,7 @@ builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<ProblemDetailsExceptionHandler>();
 builder.Services.AddCaDal();
 builder.Services.AddArtErpAuth(builder.Configuration);
+builder.Services.AddMfa(builder.Configuration);
 
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
     ?? [];
@@ -72,6 +74,26 @@ builder.Services
         };
         options.Events = new JwtBearerEvents
         {
+            OnTokenValidated = async context =>
+            {
+                var http = context.HttpContext;
+                var tenant = http.Request.Headers[RequestTenantContext.HeaderName].FirstOrDefault();
+                if (string.IsNullOrWhiteSpace(tenant)) tenant = http.Request.Headers[RequestTenantContext.LegacyHeaderName].FirstOrDefault();
+                var claim = context.Principal?.FindFirst(JwtTokenService.TenantClaim)?.Value;
+
+                // Missing or mismatched tenants are rejected by the tenant middleware.
+                if (string.IsNullOrWhiteSpace(tenant) || !string.Equals(tenant.Trim(), claim, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (string.IsNullOrWhiteSpace(claim)) context.Fail("Token has no tenant.");
+                    return;
+                }
+
+                var auth = http.RequestServices.GetRequiredService<AuthService>();
+                if (!await auth.IsSessionValidAsync(context.Principal!, http.RequestAborted))
+                {
+                    context.Fail("Session is no longer valid.");
+                }
+            },
             OnChallenge = async context =>
             {
                 context.HandleResponse();
@@ -102,6 +124,15 @@ builder.Services.AddAuthorization(options =>
     options.FallbackPolicy = new AuthorizationPolicyBuilder()
         .RequireAuthenticatedUser()
         .Build();
+    options.AddPolicy(MfaServiceCollectionExtensions.StepUpPolicy, policy => policy
+        .RequireAuthenticatedUser()
+        .RequireAssertion(context =>
+        {
+            if (context.Resource is not HttpContext http) return false;
+            var issuer = http.RequestServices.GetRequiredService<JwtTokenIssuer>();
+            var maxAge = TimeSpan.FromSeconds(Math.Clamp(builder.Configuration.GetValue("Mfa:StepUp:MaxAgeSeconds", 300), 60, 900));
+            return issuer.Satisfies(context.User, AuthLevels.StepUp, maxAge);
+        }));
 });
 
 var permitLimit = builder.Configuration.GetValue("RateLimiting:PermitLimit", 100);

@@ -11,8 +11,25 @@ datasources:
         enabled: true
       tracesToLogsV2:
         datasourceUid: loki
-        filterByTraceID: true
+        spanStartTimeShift: "-1m"
+        spanEndTimeShift: "1m"
+        customQuery: true
+        query: '{service_name=~".+"} | TraceId="$${__trace.traceId}"'
       serviceMap:
         datasourceUid: prometheus
       lokiSearch:
         datasourceUid: loki
+
+  - name: Loki
+    type: loki
+    uid: loki
+    access: proxy
+    url: http://loki:3100
+    jsonData:
+      maxLines: 1000
+      derivedFields:
+        - name: TraceId
+          matcherType: label
+          matcherRegex: TraceId
+          url: "$${__value.raw}"
+          datasourceUid: tempo
