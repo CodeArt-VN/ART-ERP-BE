@@ -21,7 +21,7 @@ internal sealed class RecoveryCodeService
     public async Task<int> CountAvailableAsync(string userId, CancellationToken ct)
         => await _auth.Db.ExecuteScalarAsync<int>(
             """
-            SELECT COUNT(1) FROM auth.UserRecoveryCodes
+            SELECT COUNT(1) FROM dbo.tbl_ID_RecoveryCode
             WHERE TenantId = @TenantId AND UserId = @UserId AND ConsumedAtUtc IS NULL AND RevokedAtUtc IS NULL
             """,
             new { _auth.TenantId, UserId = userId }, ct);
@@ -32,7 +32,7 @@ internal sealed class RecoveryCodeService
         var batchId = Guid.NewGuid();
         await _auth.Db.ExecuteAsync(
             """
-            UPDATE auth.UserRecoveryCodes SET RevokedAtUtc = SYSUTCDATETIME()
+            UPDATE dbo.tbl_ID_RecoveryCode SET RevokedAtUtc = SYSUTCDATETIME()
             WHERE TenantId = @TenantId AND UserId = @UserId AND ConsumedAtUtc IS NULL AND RevokedAtUtc IS NULL
             """,
             new { _auth.TenantId, UserId = user.Id }, ct);
@@ -45,7 +45,7 @@ internal sealed class RecoveryCodeService
             var hash = _crypto.HashSecret(raw, context);
             await _auth.Db.ExecuteAsync(
                 """
-                INSERT INTO auth.UserRecoveryCodes (TenantId, UserId, BatchId, CodeHash, Salt)
+                INSERT INTO dbo.tbl_ID_RecoveryCode (TenantId, UserId, BatchId, CodeHash, Salt)
                 VALUES (@TenantId, @UserId, @BatchId, @CodeHash, @Salt)
                 """,
                 new { _auth.TenantId, UserId = user.Id, BatchId = batchId, CodeHash = hash.Hash, hash.Salt }, ct);
@@ -67,7 +67,7 @@ internal sealed class RecoveryCodeService
         await using var tx = await _auth.Db.BeginTransactionAsync(ct);
         var rows = await _auth.Db.QueryAsync<RecoveryRow>(
             """
-            SELECT Id, CodeHash, Salt FROM auth.UserRecoveryCodes WITH (UPDLOCK, HOLDLOCK)
+            SELECT Id, CodeHash, Salt FROM dbo.tbl_ID_RecoveryCode WITH (UPDLOCK, HOLDLOCK)
             WHERE TenantId = @TenantId AND UserId = @UserId AND ConsumedAtUtc IS NULL AND RevokedAtUtc IS NULL
             """,
             new { _auth.TenantId, UserId = user.Id }, ct, role: DbRole.Primary);
@@ -90,7 +90,7 @@ internal sealed class RecoveryCodeService
 
         var updated = await _auth.Db.ExecuteAsync(
             """
-            UPDATE auth.UserRecoveryCodes SET ConsumedAtUtc = SYSUTCDATETIME(), ConsumedFromIp = @Ip
+            UPDATE dbo.tbl_ID_RecoveryCode SET ConsumedAtUtc = SYSUTCDATETIME(), ConsumedFromIp = @Ip
             WHERE TenantId = @TenantId AND UserId = @UserId AND Id = @Id AND ConsumedAtUtc IS NULL AND RevokedAtUtc IS NULL
             """,
             new { _auth.TenantId, UserId = user.Id, Id = match.Value, Ip = _auth.ClientIp }, ct);

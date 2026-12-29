@@ -6,6 +6,7 @@
 
   <ItemGroup>
     <None Update="Scripts\*.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="scripts\sql\*.sql" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

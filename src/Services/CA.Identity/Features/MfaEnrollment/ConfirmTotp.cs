@@ -74,13 +74,13 @@ public static class ConfirmTotp
             if (!await auth.LockUserAsync(user, ct)) return AuthResults.Conflict("The account changed. Sign in again.");
             await auth.Db.ExecuteAsync(
                 """
-                UPDATE auth.UserMfaFactors SET Status = 'Revoked', RevokedAtUtc = SYSUTCDATETIME()
+                UPDATE dbo.tbl_ID_MfaFactor SET Status = 'Revoked', RevokedAtUtc = SYSUTCDATETIME()
                 WHERE TenantId = @TenantId AND UserId = @UserId AND FactorType = 'Totp' AND Status = 'Active'
                 """,
                 new { auth.TenantId, UserId = user.Id }, ct);
             var activated = await auth.Db.ExecuteAsync(
                 """
-                UPDATE auth.UserMfaFactors SET Status = 'Active', ConfirmedAtUtc = SYSUTCDATETIME(), LastUsedAtUtc = SYSUTCDATETIME()
+                UPDATE dbo.tbl_ID_MfaFactor SET Status = 'Active', ConfirmedAtUtc = SYSUTCDATETIME(), LastUsedAtUtc = SYSUTCDATETIME()
                 WHERE TenantId = @TenantId AND UserId = @UserId AND Id = @Id AND Status = 'Pending'
                 """,
                 new { auth.TenantId, UserId = user.Id, Id = factorId }, ct);

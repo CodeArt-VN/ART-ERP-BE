@@ -5,7 +5,7 @@ using System.Text;
 
 namespace CA.Identity.Infrastructure;
 
-/// <summary>Second-factor mechanism. Names match <c>auth.UserMfaFactors.FactorType</c>.</summary>
+/// <summary>Second-factor mechanism. Names match <c>dbo.tbl_ID_MfaFactor.FactorType</c>.</summary>
 public enum MfaFactorType
 {
     /// <summary>FIDO2/WebAuthn passkey.</summary>

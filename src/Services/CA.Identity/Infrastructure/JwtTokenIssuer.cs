@@ -76,7 +76,8 @@ public static class AuthLevels
 /// <param name="UserId">User identifier.</param>
 /// <param name="UserName">Login name.</param>
 /// <param name="SecurityStamp">Current security stamp of the user.</param>
-public sealed record TokenSubject(string TenantId, string UserId, string UserName, string SecurityStamp);
+/// <param name="Roles">Role codes assigned to the user.</param>
+public sealed record TokenSubject(string TenantId, string UserId, string UserName, string SecurityStamp, IReadOnlyList<string>? Roles = null);
 
 /// <summary>Authentication context carried by an access token.</summary>
 /// <param name="Methods">Completed authentication methods (<c>amr</c>).</param>
@@ -110,6 +111,9 @@ public sealed class JwtTokenIssuer
 
     /// <summary>Security stamp claim.</summary>
     public const string SecurityStampClaim = "security_stamp";
+
+    /// <summary>Security stamp version claim required by the Identity plan.</summary>
+    public const string VersionClaim = "ver";
 
     /// <summary>Session identifier claim.</summary>
     public const string SessionClaim = "sid";
@@ -204,10 +208,16 @@ public sealed class JwtTokenIssuer
             new Claim(JwtRegisteredClaimNames.Jti, tokenId),
             new Claim(SessionClaim, context.SessionId),
             new Claim(SecurityStampClaim, subject.SecurityStamp),
+            new Claim(VersionClaim, subject.SecurityStamp),
             new Claim(AcrClaim, context.Acr)
         };
 
         var token = new JwtSecurityToken(issuer, audience, claims, now.UtcDateTime, expires.UtcDateTime, credentials);
+        foreach (var role in subject.Roles ?? [])
+        {
+            if (!string.IsNullOrWhiteSpace(role)) token.Payload.AddClaim(new Claim("role", role));
+        }
+
         token.Payload[AmrClaim] = methods;
         token.Payload[AuthTimeClaim] = context.AuthTime.ToUnixTimeSeconds();
         token.Payload[JwtRegisteredClaimNames.Iat] = now.ToUnixTimeSeconds();

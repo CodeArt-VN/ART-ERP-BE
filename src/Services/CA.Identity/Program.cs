@@ -193,6 +193,7 @@ app.MapGet("/health", Live).AllowAnonymous().DisableRateLimiting();
 app.MapGet("/health/ready", Ready).AllowAnonymous().DisableRateLimiting();
 
 MapFeatures(app);
+app.MapCrudFeatures(typeof(Program).Assembly, "CA.Identity.Features", "/api/v1/Identity");
 
 app.MapOpenApi();
 

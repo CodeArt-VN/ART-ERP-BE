@@ -65,8 +65,8 @@ public static class EnrollTotp
                 if (!await auth.LockUserAsync(user, ct)) return AuthResults.Conflict("The account changed. Sign in again.");
                 await auth.Db.ExecuteAsync(
                     """
-                    DELETE FROM auth.UserMfaFactors WHERE TenantId = @TenantId AND UserId = @UserId AND FactorType = 'Totp' AND Status = 'Pending';
-                    INSERT INTO auth.UserMfaFactors (Id, TenantId, UserId, FactorType, Status, DisplayName, SecretCiphertext, KeyVersion, TotpAlgorithm, TotpDigits, TotpPeriodSeconds)
+                    DELETE FROM dbo.tbl_ID_MfaFactor WHERE TenantId = @TenantId AND UserId = @UserId AND FactorType = 'Totp' AND Status = 'Pending';
+                    INSERT INTO dbo.tbl_ID_MfaFactor (Id, TenantId, UserId, FactorType, Status, DisplayName, SecretCiphertext, KeyVersion, TotpAlgorithm, TotpDigits, TotpPeriodSeconds)
                     VALUES (@Id, @TenantId, @UserId, 'Totp', 'Pending', @DisplayName, @Ciphertext, @KeyVersion, 'SHA1', @Digits, @Period);
                     """,
                     new

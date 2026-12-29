@@ -97,8 +97,8 @@ public static class EnrollEmailOtp
             if (!await auth.LockUserAsync(user, ct)) return AuthResults.Conflict("The account changed. Sign in again.");
             await auth.Db.ExecuteAsync(
                 """
-                DELETE FROM auth.UserMfaFactors WHERE TenantId = @TenantId AND UserId = @UserId AND FactorType = 'EmailOtp' AND Status = 'Pending';
-                INSERT INTO auth.UserMfaFactors (Id, TenantId, UserId, FactorType, Status, DisplayName, Destination)
+                DELETE FROM dbo.tbl_ID_MfaFactor WHERE TenantId = @TenantId AND UserId = @UserId AND FactorType = 'EmailOtp' AND Status = 'Pending';
+                INSERT INTO dbo.tbl_ID_MfaFactor (Id, TenantId, UserId, FactorType, Status, DisplayName, Destination)
                 VALUES (@Id, @TenantId, @UserId, 'EmailOtp', 'Pending', N'Email', @Destination);
                 """,
                 new { Id = factorId, auth.TenantId, UserId = user.Id, Destination = email }, ct);
@@ -178,11 +178,11 @@ public static class EnrollEmailOtp
 
             await auth.Db.ExecuteAsync(
                 """
-                UPDATE auth.UserMfaFactors SET Status = 'Revoked', RevokedAtUtc = SYSUTCDATETIME()
+                UPDATE dbo.tbl_ID_MfaFactor SET Status = 'Revoked', RevokedAtUtc = SYSUTCDATETIME()
                 WHERE TenantId = @TenantId AND UserId = @UserId AND FactorType = 'EmailOtp' AND Status = 'Active';
-                UPDATE auth.UserMfaFactors SET Status = 'Active', ConfirmedAtUtc = SYSUTCDATETIME(), LastUsedAtUtc = SYSUTCDATETIME()
+                UPDATE dbo.tbl_ID_MfaFactor SET Status = 'Active', ConfirmedAtUtc = SYSUTCDATETIME(), LastUsedAtUtc = SYSUTCDATETIME()
                 WHERE TenantId = @TenantId AND UserId = @UserId AND Id = @Id AND Status = 'Pending';
-                UPDATE auth.Users SET EmailConfirmed = 1
+                UPDATE dbo.tbl_ID_User SET EmailConfirmed = 1
                 WHERE TenantId = @TenantId AND Id = @UserId AND Email = @Destination;
                 """,
                 new { auth.TenantId, UserId = user.Id, Id = factorId, factor.Destination }, ct);

@@ -84,20 +84,20 @@ public static class BindPushDevice
             if (!await auth.LockUserAsync(user, ct)) return AuthResults.Conflict("The account changed. Sign in again.");
             await auth.Db.ExecuteAsync(
                 """
-                UPDATE auth.UserMfaFactors SET Status = 'Revoked', RevokedAtUtc = SYSUTCDATETIME()
+                UPDATE dbo.tbl_ID_MfaFactor SET Status = 'Revoked', RevokedAtUtc = SYSUTCDATETIME()
                 WHERE TenantId = @TenantId AND UserId = @UserId AND FactorType = 'Push' AND Status <> 'Revoked'
                   AND PushProvider = @Provider AND PushDeviceId = @DeviceId
                 """,
                 new { auth.TenantId, UserId = user.Id, Provider = provider.ToString(), DeviceId = deviceId }, ct);
 
             var count = await auth.Db.ExecuteScalarAsync<int>(
-                "SELECT COUNT(1) FROM auth.UserMfaFactors WHERE TenantId = @TenantId AND UserId = @UserId AND FactorType = 'Push' AND Status = 'Active'",
+                "SELECT COUNT(1) FROM dbo.tbl_ID_MfaFactor WHERE TenantId = @TenantId AND UserId = @UserId AND FactorType = 'Push' AND Status = 'Active'",
                 new { auth.TenantId, UserId = user.Id }, ct);
             if (count >= 5) return AuthResults.Conflict("The maximum number of push devices has been reached.");
 
             await auth.Db.ExecuteAsync(
                 """
-                INSERT INTO auth.UserMfaFactors
+                INSERT INTO dbo.tbl_ID_MfaFactor
                     (Id, TenantId, UserId, FactorType, Status, DisplayName, SecretCiphertext, KeyVersion,
                      PushProvider, PushDeviceId, PushTokenHash, PushDeviceSecretHash, ConfirmedAtUtc)
                 VALUES

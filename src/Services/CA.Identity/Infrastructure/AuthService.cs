@@ -10,7 +10,7 @@ using CA.Identity.Contracts;
 
 namespace CA.Identity.Infrastructure;
 
-/// <summary>Row of <c>auth.Users</c>.</summary>
+/// <summary>Row of <c>dbo.tbl_ID_User</c>.</summary>
 internal sealed class AuthUser
 {
     public string TenantId { get; set; } = string.Empty;
@@ -30,10 +30,12 @@ internal sealed class AuthUser
 
     public bool IsLockedOut(DateTimeOffset now) => LockoutEndAtUtc is { } end && AuthService.Utc(end) > now;
 
-    public TokenSubject Subject => new(TenantId, Id, UserName, SecurityStamp);
+    public IReadOnlyList<string> Roles { get; set; } = [];
+
+    public TokenSubject Subject => new(TenantId, Id, UserName, SecurityStamp, Roles);
 }
 
-/// <summary>Row of <c>auth.UserMfaFactors</c>.</summary>
+/// <summary>Row of <c>dbo.tbl_ID_MfaFactor</c>.</summary>
 internal sealed class MfaFactor
 {
     public Guid Id { get; set; }
@@ -166,16 +168,26 @@ internal sealed class AuthService
     public static string? Truncate(string? value, int max)
         => string.IsNullOrEmpty(value) ? null : value.Length <= max ? value : value[..max];
 
+    public Task<IReadOnlyList<string>> LoadRoleCodesAsync(string userId, CancellationToken ct)
+        => Db.QueryAsync<string>(
+            """
+            SELECT r.Code
+            FROM dbo.tbl_ID_UserRole ur
+            INNER JOIN dbo.tbl_ID_Role r ON r.TenantId = ur.TenantId AND r.Id = ur.RoleId AND r.IsDeleted = 0
+            WHERE ur.TenantId = @TenantId AND ur.UserId = @UserId AND ur.IsDeleted = 0
+            """,
+            new { TenantId, UserId = userId }, ct, role: DbRole.ReadOnly);
+
     public Task<AuthUser?> FindUserAsync(string userId, CancellationToken ct)
         => Db.QueryFirstOrDefaultAsync<AuthUser>(
-            $"SELECT {UserColumns} FROM auth.Users WHERE TenantId = @TenantId AND Id = @Id",
+            $"SELECT {UserColumns} FROM dbo.tbl_ID_User WHERE TenantId = @TenantId AND Id = @Id AND IsDeleted = 0",
             new { TenantId, Id = userId }, ct, role: DbRole.Primary);
 
     public async Task<AuthUser?> FindUserByNameAsync(string userName, CancellationToken ct)
     {
         var normalized = userName.Trim().ToUpperInvariant();
         var user = await Db.QueryFirstOrDefaultAsync<AuthUser>(
-            $"SELECT {UserColumns} FROM auth.Users WHERE TenantId = @TenantId AND NormalizedUserName = @Normalized",
+            $"SELECT {UserColumns} FROM dbo.tbl_ID_User WHERE TenantId = @TenantId AND NormalizedUserName = @Normalized AND IsDeleted = 0",
             new { TenantId, Normalized = normalized }, ct, role: DbRole.Primary);
 
         if (!_configuration.GetValue("Mfa:LegacyUsers:Enabled", true))
@@ -199,10 +211,10 @@ internal sealed class AuthService
         {
             await Db.ExecuteAsync(
                 """
-                INSERT INTO auth.Users (TenantId, Id, UserName, NormalizedUserName, PasswordHash)
+                INSERT INTO dbo.tbl_ID_User (TenantId, Id, UserName, NormalizedUserName, PasswordHash)
                 SELECT @TenantId, @Id, @UserName, @Normalized, @PasswordHash
                 WHERE NOT EXISTS (
-                    SELECT 1 FROM auth.Users WITH (UPDLOCK, HOLDLOCK)
+                    SELECT 1 FROM dbo.tbl_ID_User WITH (UPDLOCK, HOLDLOCK)
                     WHERE TenantId = @TenantId AND (Id = @Id OR NormalizedUserName = @Normalized));
                 """,
                 new { TenantId, legacy.Id, legacy.UserName, Normalized = normalized, legacy.PasswordHash }, ct);
@@ -214,7 +226,7 @@ internal sealed class AuthService
             // A password change in the legacy store invalidates sessions issued here.
             await using var tx = await Db.BeginTransactionAsync(ct);
             await Db.ExecuteAsync(
-                "UPDATE auth.Users SET PasswordHash = @PasswordHash, UpdatedAtUtc = SYSUTCDATETIME() WHERE TenantId = @TenantId AND Id = @Id",
+                "UPDATE dbo.tbl_ID_User SET PasswordHash = @PasswordHash, UpdatedAtUtc = SYSUTCDATETIME() WHERE TenantId = @TenantId AND Id = @Id",
                 new { TenantId, user.Id, legacy.PasswordHash }, ct);
             await RotateSecurityStampAsync(user, "LegacyPasswordChanged", ct);
             await tx.CommitAsync(ct);
@@ -226,12 +238,12 @@ internal sealed class AuthService
 
     public Task<IReadOnlyList<MfaFactor>> GetActiveFactorsAsync(string userId, CancellationToken ct)
         => Db.QueryAsync<MfaFactor>(
-            $"SELECT {FactorColumns} FROM auth.UserMfaFactors WHERE TenantId = @TenantId AND UserId = @UserId AND Status = 'Active' ORDER BY CreatedAtUtc",
+            $"SELECT {FactorColumns} FROM dbo.tbl_ID_MfaFactor WHERE TenantId = @TenantId AND UserId = @UserId AND Status = 'Active' ORDER BY CreatedAtUtc",
             new { TenantId, UserId = userId }, ct, role: DbRole.Primary);
 
     public Task<MfaFactor?> GetFactorAsync(string userId, Guid factorId, string status, CancellationToken ct)
         => Db.QueryFirstOrDefaultAsync<MfaFactor>(
-            $"SELECT {FactorColumns} FROM auth.UserMfaFactors WHERE TenantId = @TenantId AND UserId = @UserId AND Id = @Id AND Status = @Status",
+            $"SELECT {FactorColumns} FROM dbo.tbl_ID_MfaFactor WHERE TenantId = @TenantId AND UserId = @UserId AND Id = @Id AND Status = @Status",
             new { TenantId, UserId = userId, Id = factorId, Status = status }, ct, role: DbRole.Primary);
 
     public async Task RecordFailureAsync(AuthUser user, CancellationToken ct)
@@ -240,7 +252,7 @@ internal sealed class AuthService
         var minutes = Math.Clamp(_configuration.GetValue("Mfa:Lockout:Minutes", 15), 1, 1440);
         await Db.ExecuteAsync(
             """
-            UPDATE auth.Users
+            UPDATE dbo.tbl_ID_User
             SET LockoutEndAtUtc = CASE WHEN AccessFailedCount + 1 >= @MaxFailures THEN DATEADD(minute, @Minutes, SYSUTCDATETIME()) ELSE LockoutEndAtUtc END,
                 AccessFailedCount = CASE WHEN AccessFailedCount + 1 >= @MaxFailures THEN 0 ELSE AccessFailedCount + 1 END,
                 UpdatedAtUtc = SYSUTCDATETIME()
@@ -260,7 +272,7 @@ internal sealed class AuthService
         string? challengeRef = null)
         => Db.ExecuteAsync(
             """
-            INSERT INTO auth.MfaAuditLogs (TenantId, UserId, FactorId, FactorType, ChallengeRef, EventType, Outcome, Reason, IpAddress, UserAgent, TraceId)
+            INSERT INTO dbo.tbl_ID_AuditLog (TenantId, UserId, FactorId, FactorType, ChallengeRef, EventType, Outcome, Reason, IpAddress, UserAgent, TraceId)
             VALUES (@TenantId, @UserId, @FactorId, @FactorType, @ChallengeRef, @EventType, @Outcome, @Reason, @IpAddress, @UserAgent, @TraceId)
             """,
             new
@@ -280,14 +292,14 @@ internal sealed class AuthService
 
     public Task OutboxAsync<T>(string type, T payload, CancellationToken ct)
         => Db.ExecuteAsync(
-            "INSERT INTO auth.OutboxMessage (Id, TenantId, Type, Payload, OccurredAtUtc) VALUES (@Id, @TenantId, @Type, @Payload, SYSUTCDATETIME())",
+            "INSERT INTO dbo.tbl_ID_OutboxEvent (Id, TenantId, EventType, PayloadJson, OccurredAt, RetryCount) VALUES (@Id, @TenantId, @Type, @Payload, SYSUTCDATETIME(), 0)",
             new { Id = Guid.NewGuid(), TenantId, Type = type, Payload = JsonSerializer.Serialize(payload) }, ct);
 
     /// <summary>Locks the user row inside the current transaction and checks the stamp.</summary>
     public async Task<bool> LockUserAsync(AuthUser user, CancellationToken ct)
     {
         var stamp = await Db.ExecuteScalarAsync<string>(
-            "SELECT SecurityStamp FROM auth.Users WITH (UPDLOCK, HOLDLOCK) WHERE TenantId = @TenantId AND Id = @Id AND IsActive = 1",
+            "SELECT SecurityStamp FROM dbo.tbl_ID_User WITH (UPDLOCK, HOLDLOCK) WHERE TenantId = @TenantId AND Id = @Id AND IsActive = 1",
             new { TenantId, user.Id }, ct);
         return string.Equals(stamp, user.SecurityStamp, StringComparison.Ordinal);
     }
@@ -298,9 +310,9 @@ internal sealed class AuthService
         var stamp = Guid.NewGuid().ToString("N");
         await Db.ExecuteAsync(
             """
-            UPDATE auth.Users SET SecurityStamp = @Stamp, UpdatedAtUtc = SYSUTCDATETIME() WHERE TenantId = @TenantId AND Id = @Id;
-            UPDATE auth.RefreshTokens SET RevokedAtUtc = SYSUTCDATETIME() WHERE TenantId = @TenantId AND UserId = @Id AND RevokedAtUtc IS NULL;
-            UPDATE auth.TrustedDevices SET RevokedAtUtc = SYSUTCDATETIME() WHERE TenantId = @TenantId AND UserId = @Id AND RevokedAtUtc IS NULL;
+            UPDATE dbo.tbl_ID_User SET SecurityStamp = @Stamp, UpdatedAtUtc = SYSUTCDATETIME() WHERE TenantId = @TenantId AND Id = @Id;
+            UPDATE dbo.tbl_ID_RefreshToken SET RevokedAtUtc = SYSUTCDATETIME() WHERE TenantId = @TenantId AND UserId = @Id AND RevokedAtUtc IS NULL;
+            UPDATE dbo.tbl_ID_TrustedDevice SET RevokedAtUtc = SYSUTCDATETIME() WHERE TenantId = @TenantId AND UserId = @Id AND RevokedAtUtc IS NULL;
             """,
             new { TenantId, user.Id, Stamp = stamp }, ct);
         await OutboxAsync(SecurityStampChanged.EventType, new SecurityStampChanged(TenantId, user.Id, stamp, reason, Now.UtcDateTime), ct);
@@ -319,9 +331,9 @@ internal sealed class AuthService
 
         await Db.ExecuteAsync(
             """
-            UPDATE auth.Users SET AccessFailedCount = 0, LockoutEndAtUtc = NULL, LastLoginAtUtc = SYSUTCDATETIME()
+            UPDATE dbo.tbl_ID_User SET AccessFailedCount = 0, LockoutEndAtUtc = NULL, LastLoginAtUtc = SYSUTCDATETIME()
             WHERE TenantId = @TenantId AND Id = @Id;
-            DELETE FROM auth.RefreshTokens WHERE TenantId = @TenantId AND UserId = @Id AND ExpiresAtUtc < SYSUTCDATETIME();
+            DELETE FROM dbo.tbl_ID_RefreshToken WHERE TenantId = @TenantId AND UserId = @Id AND ExpiresAtUtc < SYSUTCDATETIME();
             """,
             new { TenantId, user.Id }, ct);
         var tokens = await IssuePairAsync(user, context, now.Add(Issuer.RefreshTokenLifetime), ct);
@@ -331,11 +343,12 @@ internal sealed class AuthService
 
     public async Task<TokenResponse> IssuePairAsync(AuthUser user, AuthContext context, DateTimeOffset refreshExpiresAt, CancellationToken ct)
     {
+        user.Roles = await LoadRoleCodesAsync(user.Id, ct);
         var access = Issuer.Issue(user.Subject, context);
         var refresh = NewToken();
         await Db.ExecuteAsync(
             """
-            INSERT INTO auth.RefreshTokens (TenantId, UserId, SessionId, TokenHash, SecurityStamp, Amr, Acr, AuthTimeUtc, ExpiresAtUtc)
+            INSERT INTO dbo.tbl_ID_RefreshToken (TenantId, UserId, SessionId, TokenHash, SecurityStamp, Amr, Acr, AuthTimeUtc, ExpiresAtUtc)
             VALUES (@TenantId, @UserId, @SessionId, @TokenHash, @SecurityStamp, @Amr, @Acr, @AuthTimeUtc, @ExpiresAtUtc)
             """,
             new
@@ -355,7 +368,7 @@ internal sealed class AuthService
 
     public Task RevokeSessionAsync(string sessionId, CancellationToken ct)
         => Db.ExecuteAsync(
-            "UPDATE auth.RefreshTokens SET RevokedAtUtc = SYSUTCDATETIME() WHERE TenantId = @TenantId AND SessionId = @SessionId AND RevokedAtUtc IS NULL",
+            "UPDATE dbo.tbl_ID_RefreshToken SET RevokedAtUtc = SYSUTCDATETIME() WHERE TenantId = @TenantId AND SessionId = @SessionId AND RevokedAtUtc IS NULL",
             new { TenantId, SessionId = sessionId }, ct);
 
     public async Task<bool> IsSessionValidAsync(ClaimsPrincipal principal, CancellationToken ct)
@@ -371,10 +384,10 @@ internal sealed class AuthService
         var found = await Db.ExecuteScalarAsync<int>(
             """
             SELECT COUNT(1)
-            FROM auth.Users u
+            FROM dbo.tbl_ID_User u
             WHERE u.TenantId = @TenantId AND u.Id = @UserId AND u.IsActive = 1 AND u.SecurityStamp = @Stamp
               AND EXISTS (
-                SELECT 1 FROM auth.RefreshTokens r
+                SELECT 1 FROM dbo.tbl_ID_RefreshToken r
                 WHERE r.TenantId = @TenantId AND r.SessionId = @SessionId AND r.UserId = @UserId
                   AND r.RevokedAtUtc IS NULL AND r.ConsumedAtUtc IS NULL AND r.ExpiresAtUtc > SYSUTCDATETIME())
             """,
@@ -485,7 +498,7 @@ internal sealed class AuthService
         var token = NewToken();
         await Db.ExecuteAsync(
             """
-            INSERT INTO auth.TrustedDevices (TenantId, UserId, DeviceTokenHash, DeviceName, UserAgent, IpAddress, SecurityStamp, ExpiresAtUtc)
+            INSERT INTO dbo.tbl_ID_TrustedDevice (TenantId, UserId, DeviceTokenHash, DeviceName, UserAgent, IpAddress, SecurityStamp, ExpiresAtUtc)
             VALUES (@TenantId, @UserId, @Hash, @DeviceName, @UserAgent, @IpAddress, @SecurityStamp, DATEADD(day, @Days, SYSUTCDATETIME()))
             """,
             new
@@ -512,7 +525,7 @@ internal sealed class AuthService
 
         var updated = await Db.ExecuteAsync(
             """
-            UPDATE auth.TrustedDevices SET LastUsedAtUtc = SYSUTCDATETIME()
+            UPDATE dbo.tbl_ID_TrustedDevice SET LastUsedAtUtc = SYSUTCDATETIME()
             WHERE TenantId = @TenantId AND UserId = @UserId AND DeviceTokenHash = @Hash AND SecurityStamp = @SecurityStamp
               AND RevokedAtUtc IS NULL AND ExpiresAtUtc > SYSUTCDATETIME()
             """,

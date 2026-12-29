@@ -44,7 +44,7 @@ public static class RefreshToken
         var invalid = AuthResults.Error(StatusCodes.Status401Unauthorized, "invalid_refresh_token", "The refresh token is invalid or has expired.");
         var hash = AuthService.HashToken(request.RefreshToken);
         var ownerId = await auth.Db.ExecuteScalarAsync<string>(
-            "SELECT UserId FROM auth.RefreshTokens WHERE TenantId = @TenantId AND TokenHash = @Hash",
+            "SELECT UserId FROM dbo.tbl_ID_RefreshToken WHERE TenantId = @TenantId AND TokenHash = @Hash",
             new { auth.TenantId, Hash = hash }, ct);
         if (ownerId is null) return invalid;
 
@@ -52,13 +52,13 @@ public static class RefreshToken
 
         // Lock the user before the token, in the same order as security stamp rotation.
         await auth.Db.ExecuteScalarAsync<string>(
-            "SELECT Id FROM auth.Users WITH (UPDLOCK, HOLDLOCK) WHERE TenantId = @TenantId AND Id = @Id",
+            "SELECT Id FROM dbo.tbl_ID_User WITH (UPDLOCK, HOLDLOCK) WHERE TenantId = @TenantId AND Id = @Id",
             new { auth.TenantId, Id = ownerId }, ct);
 
         var row = await auth.Db.QueryFirstOrDefaultAsync<RefreshRow>(
             """
             SELECT Id, UserId, SessionId, SecurityStamp, Amr, Acr, AuthTimeUtc, ExpiresAtUtc, ConsumedAtUtc, RevokedAtUtc
-            FROM auth.RefreshTokens WITH (UPDLOCK, HOLDLOCK)
+            FROM dbo.tbl_ID_RefreshToken WITH (UPDLOCK, HOLDLOCK)
             WHERE TenantId = @TenantId AND TokenHash = @Hash
             """,
             new { auth.TenantId, Hash = hash }, ct, role: DbRole.Primary);
@@ -94,7 +94,7 @@ public static class RefreshToken
         }
 
         await auth.Db.ExecuteAsync(
-            "UPDATE auth.RefreshTokens SET ConsumedAtUtc = SYSUTCDATETIME() WHERE TenantId = @TenantId AND Id = @Id",
+            "UPDATE dbo.tbl_ID_RefreshToken SET ConsumedAtUtc = SYSUTCDATETIME() WHERE TenantId = @TenantId AND Id = @Id",
             new { auth.TenantId, row.Id }, ct);
 
         var context = new AuthContext(row.Amr.Split(' ', StringSplitOptions.RemoveEmptyEntries), row.Acr, AuthService.Utc(row.AuthTimeUtc), row.SessionId);

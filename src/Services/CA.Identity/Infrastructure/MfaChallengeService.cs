@@ -274,7 +274,7 @@ internal sealed class MfaChallengeService
         var limit = Math.Clamp(_configuration.GetValue("Mfa:Challenge:MaxDeliveriesPer15Minutes", 10), 1, 100);
         var count = await _auth.Db.ExecuteScalarAsync<int>(
             """
-            SELECT COUNT(1) FROM auth.MfaAuditLogs
+            SELECT COUNT(1) FROM dbo.tbl_ID_AuditLog
             WHERE TenantId = @TenantId AND UserId = @UserId AND OccurredAtUtc > DATEADD(minute, -15, SYSUTCDATETIME())
               AND EventType IN ('ChallengeCreated', 'StepUpStarted', 'EnrollmentStarted')
               AND FactorType IN ('EmailOtp', 'Push')
@@ -438,7 +438,7 @@ internal sealed class MfaChallengeService
         if (factorId is { } used)
         {
             await _auth.Db.ExecuteAsync(
-                "UPDATE auth.UserMfaFactors SET LastUsedAtUtc = SYSUTCDATETIME() WHERE TenantId = @TenantId AND UserId = @UserId AND Id = @Id",
+                "UPDATE dbo.tbl_ID_MfaFactor SET LastUsedAtUtc = SYSUTCDATETIME() WHERE TenantId = @TenantId AND UserId = @UserId AND Id = @Id",
                 new { _auth.TenantId, UserId = user.Id, Id = used }, ct);
         }
 
@@ -447,9 +447,10 @@ internal sealed class MfaChallengeService
         {
             var now = DateTimeOffset.FromUnixTimeSeconds(_auth.Now.ToUnixTimeSeconds());
             var context = new AuthContext(methods, AuthLevels.StepUp, now, challenge.SessionId!);
+            user.Roles = await _auth.LoadRoleCodesAsync(user.Id, ct);
             var access = _auth.Issuer.Issue(user.Subject, context);
             await _auth.Db.ExecuteAsync(
-                "UPDATE auth.Users SET AccessFailedCount = 0 WHERE TenantId = @TenantId AND Id = @Id",
+                "UPDATE dbo.tbl_ID_User SET AccessFailedCount = 0 WHERE TenantId = @TenantId AND Id = @Id",
                 new { _auth.TenantId, user.Id }, ct);
             await _auth.AuditAsync(user.Id, "StepUpVerified", "Success", ct, factorType: type, factorId: factorId, challengeRef: challenge.Ref);
             return AuthResults.Ok(_auth.Http, new TokenResponse(access.Token, access.ExpiresAt, null, null, context.Acr, methods, now));
@@ -485,7 +486,7 @@ internal sealed class MfaChallengeService
 
         var updated = await _auth.Db.ExecuteAsync(
             """
-            UPDATE auth.UserMfaFactors SET LastUsedTimeStep = @Step
+            UPDATE dbo.tbl_ID_MfaFactor SET LastUsedTimeStep = @Step
             WHERE TenantId = @TenantId AND UserId = @UserId AND Id = @Id
               AND (LastUsedTimeStep IS NULL OR LastUsedTimeStep < @Step)
             """,
@@ -526,7 +527,7 @@ internal sealed class MfaChallengeService
 
             var updated = await _auth.Db.ExecuteAsync(
                 """
-                UPDATE auth.UserMfaFactors SET SignCount = @NewCount, IsBackedUp = @IsBackedUp
+                UPDATE dbo.tbl_ID_MfaFactor SET SignCount = @NewCount, IsBackedUp = @IsBackedUp
                 WHERE TenantId = @TenantId AND UserId = @UserId AND Id = @Id AND Status = 'Active' AND SignCount = @OldCount
                 """,
                 new { _auth.TenantId, UserId = user.Id, factor.Id, NewCount = result.SignCount, result.IsBackedUp, OldCount = factor.SignCount.Value }, ct);

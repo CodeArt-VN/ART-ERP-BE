@@ -56,7 +56,8 @@ public sealed class JwtTokenService
             new Claim(ClaimTypes.Name, user.UserName),
             new Claim(JwtRegisteredClaimNames.UniqueName, user.UserName),
             new Claim(TenantClaim, tenantId.Trim()),
-            new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString("N"))
+            new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString("N")),
+            new Claim("ver", string.Empty)
         };
 
         var token = new JwtSecurityToken(

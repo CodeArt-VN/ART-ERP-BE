@@ -12,7 +12,7 @@ public static class AuthServiceCollectionExtensions
         var policy = configuration.GetSection("PasswordPolicy").Get<PasswordPolicyOptions>() ?? new PasswordPolicyOptions();
         services.AddSingleton(policy);
         services.AddSingleton<PasswordPolicy>();
-        services.AddSingleton<IRefreshTokenStore, MemoryRefreshTokenStore>();
+        services.AddScoped<IRefreshTokenStore, DbRefreshTokenStore>();
         services.AddSingleton<JwtTokenService>();
         services.AddScoped<IUserAccountStore, SqlUserAccountStore>();
         return services;

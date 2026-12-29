@@ -97,7 +97,7 @@ public static class FinishWebAuthn
             if (!await auth.LockUserAsync(user, ct)) return AuthResults.Conflict("The account changed. Sign in again.");
             await auth.Db.ExecuteAsync(
                 """
-                INSERT INTO auth.UserMfaFactors
+                INSERT INTO dbo.tbl_ID_MfaFactor
                     (Id, TenantId, UserId, FactorType, Status, DisplayName, CredentialId, CredentialIdHash, PublicKey, CoseAlgorithm,
                      SignCount, RpId, UserHandle, AaGuid, Transports, IsBackupEligible, IsBackedUp, ConfirmedAtUtc)
                 VALUES
