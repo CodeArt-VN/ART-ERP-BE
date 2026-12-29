@@ -31,9 +31,9 @@ public static partial class BS_Permission
         var exists = save.Context.Db.ExecuteScalarAsync<int>(
             """
             SELECT COUNT(1) FROM dbo.tbl_ID_Permission
-            WHERE TenantId = @TenantId AND Code = @Code AND IsDeleted = 0 AND Id <> @Id
+            WHERE Code = @Code AND IsDeleted = 0 AND Id <> @Id
             """,
-            new { save.Context.Db.TenantId, save.Item.Code, save.Item.Id },
+            new { save.Item.Code, save.Item.Id },
             save.Context.CancellationToken,
             role: DbRole.ReadOnly).GetAwaiter().GetResult();
         return exists > 0 ? "Code already exists." : null;

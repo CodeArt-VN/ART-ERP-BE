@@ -1,14 +1,11 @@
 using System.Security.Cryptography;
 using System.Text;
 
-namespace CA.Identity.Auth;
+namespace CA.Identity.Infrastructure;
 
 /// <summary>Stored state of an issued refresh token.</summary>
 public sealed class RefreshTokenRecord
 {
-    /// <summary>Tenant the token was issued for.</summary>
-    public required string TenantId { get; init; }
-
     /// <summary>Identifier of the user who owns the token.</summary>
     public required string UserId { get; init; }
 
@@ -19,33 +16,29 @@ public sealed class RefreshTokenRecord
     public required DateTimeOffset ExpiresAt { get; init; }
 }
 
-/// <summary>Issues, redeems, and revokes tenant-scoped refresh tokens.</summary>
+/// <summary>Issues, redeems, and revokes refresh tokens.</summary>
 public interface IRefreshTokenStore
 {
     /// <summary>Issues a new refresh token.</summary>
-    /// <param name="tenantId">Tenant of the user.</param>
     /// <param name="userId">Identifier of the user.</param>
     /// <param name="userName">Name of the user.</param>
     /// <param name="lifetime">How long the token stays valid.</param>
     /// <returns>The raw refresh token to send to the client.</returns>
-    string Issue(string tenantId, string userId, string userName, TimeSpan lifetime);
+    string Issue(string userId, string userName, TimeSpan lifetime);
 
     /// <summary>Atomically consumes a refresh token so it can be used only once.</summary>
-    /// <param name="tenantId">Tenant of the current request.</param>
     /// <param name="refreshToken">Raw refresh token.</param>
     /// <param name="record">The consumed token state when successful.</param>
-    /// <returns><see langword="true"/> when the token was valid for <paramref name="tenantId"/>.</returns>
-    bool TryRedeem(string tenantId, string refreshToken, out RefreshTokenRecord record);
+    /// <returns><see langword="true"/> when the token was valid.</returns>
+    bool TryRedeem(string refreshToken, out RefreshTokenRecord record);
 
-    /// <summary>Revokes one refresh token of the given tenant.</summary>
-    /// <param name="tenantId">Tenant of the current request.</param>
+    /// <summary>Revokes one refresh token.</summary>
     /// <param name="refreshToken">Raw refresh token.</param>
-    void Revoke(string tenantId, string refreshToken);
+    void Revoke(string refreshToken);
 
-    /// <summary>Revokes every refresh token of a user within a tenant.</summary>
-    /// <param name="tenantId">Tenant of the user.</param>
+    /// <summary>Revokes every refresh token of a user.</summary>
     /// <param name="userId">Identifier of the user.</param>
-    void RevokeAllForUser(string tenantId, string userId);
+    void RevokeAllForUser(string userId);
 }
 
 /// <summary>
@@ -61,9 +54,8 @@ public sealed class MemoryRefreshTokenStore : IRefreshTokenStore
     private DateTimeOffset _nextSweep = DateTimeOffset.UtcNow.Add(SweepInterval);
 
     /// <inheritdoc />
-    public string Issue(string tenantId, string userId, string userName, TimeSpan lifetime)
+    public string Issue(string userId, string userName, TimeSpan lifetime)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
         ArgumentException.ThrowIfNullOrWhiteSpace(userId);
 
         var raw = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
@@ -71,7 +63,6 @@ public sealed class MemoryRefreshTokenStore : IRefreshTokenStore
         var now = DateTimeOffset.UtcNow;
         var record = new RefreshTokenRecord
         {
-            TenantId = tenantId.Trim(),
             UserId = userId,
             UserName = userName,
             ExpiresAt = now.Add(lifetime)
@@ -85,7 +76,7 @@ public sealed class MemoryRefreshTokenStore : IRefreshTokenStore
             }
 
             _tokens[hash] = record;
-            var key = UserKey(record.TenantId, userId);
+            var key = userId;
             if (!_byUser.TryGetValue(key, out var set))
             {
                 set = new HashSet<string>(StringComparer.Ordinal);
@@ -99,10 +90,10 @@ public sealed class MemoryRefreshTokenStore : IRefreshTokenStore
     }
 
     /// <inheritdoc />
-    public bool TryRedeem(string tenantId, string refreshToken, out RefreshTokenRecord record)
+    public bool TryRedeem(string refreshToken, out RefreshTokenRecord record)
     {
         record = null!;
-        if (string.IsNullOrWhiteSpace(tenantId) || string.IsNullOrWhiteSpace(refreshToken))
+        if (string.IsNullOrWhiteSpace(refreshToken))
         {
             return false;
         }
@@ -110,7 +101,7 @@ public sealed class MemoryRefreshTokenStore : IRefreshTokenStore
         var hash = Hash(refreshToken);
         lock (_gate)
         {
-            if (!_tokens.TryGetValue(hash, out var stored) || !SameTenant(stored.TenantId, tenantId))
+            if (!_tokens.TryGetValue(hash, out var stored))
             {
                 return false;
             }
@@ -127,9 +118,9 @@ public sealed class MemoryRefreshTokenStore : IRefreshTokenStore
     }
 
     /// <inheritdoc />
-    public void Revoke(string tenantId, string refreshToken)
+    public void Revoke(string refreshToken)
     {
-        if (string.IsNullOrWhiteSpace(tenantId) || string.IsNullOrWhiteSpace(refreshToken))
+        if (string.IsNullOrWhiteSpace(refreshToken))
         {
             return;
         }
@@ -137,7 +128,7 @@ public sealed class MemoryRefreshTokenStore : IRefreshTokenStore
         var hash = Hash(refreshToken);
         lock (_gate)
         {
-            if (_tokens.TryGetValue(hash, out var stored) && SameTenant(stored.TenantId, tenantId))
+            if (_tokens.TryGetValue(hash, out var stored))
             {
                 Remove(hash, stored);
             }
@@ -145,16 +136,16 @@ public sealed class MemoryRefreshTokenStore : IRefreshTokenStore
     }
 
     /// <inheritdoc />
-    public void RevokeAllForUser(string tenantId, string userId)
+    public void RevokeAllForUser(string userId)
     {
-        if (string.IsNullOrWhiteSpace(tenantId) || string.IsNullOrWhiteSpace(userId))
+        if (string.IsNullOrWhiteSpace(userId))
         {
             return;
         }
 
         lock (_gate)
         {
-            if (!_byUser.Remove(UserKey(tenantId, userId), out var set))
+            if (!_byUser.Remove(userId, out var set))
             {
                 return;
             }
@@ -169,7 +160,7 @@ public sealed class MemoryRefreshTokenStore : IRefreshTokenStore
     private void Remove(string hash, RefreshTokenRecord stored)
     {
         _tokens.Remove(hash);
-        var key = UserKey(stored.TenantId, stored.UserId);
+        var key = stored.UserId;
         if (_byUser.TryGetValue(key, out var set))
         {
             set.Remove(hash);
@@ -188,15 +179,6 @@ public sealed class MemoryRefreshTokenStore : IRefreshTokenStore
         {
             Remove(hash, stored);
         }
-    }
-
-    private static bool SameTenant(string stored, string requested)
-        => string.Equals(stored, requested.Trim(), StringComparison.OrdinalIgnoreCase);
-
-    private static string UserKey(string tenantId, string userId)
-    {
-        var tenant = tenantId.Trim().ToUpperInvariant();
-        return $"{tenant.Length}:{tenant}:{userId}";
     }
 
     private static string Hash(string token)

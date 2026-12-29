@@ -49,8 +49,8 @@ public static class Logout
         if (request.AllSessions)
         {
             await auth.Db.ExecuteAsync(
-                "UPDATE dbo.tbl_ID_RefreshToken SET RevokedAtUtc = SYSUTCDATETIME() WHERE TenantId = @TenantId AND UserId = @UserId AND RevokedAtUtc IS NULL",
-                new { auth.TenantId, UserId = userId }, ct);
+                "UPDATE dbo.tbl_ID_RefreshToken SET RevokedAtUtc = SYSUTCDATETIME() WHERE UserId = @UserId AND RevokedAtUtc IS NULL",
+                new { UserId = userId }, ct);
         }
         else
         {
@@ -58,8 +58,8 @@ public static class Logout
             if (!string.IsNullOrEmpty(request.RefreshToken))
             {
                 var sessionId = await auth.Db.ExecuteScalarAsync<string>(
-                    "SELECT SessionId FROM dbo.tbl_ID_RefreshToken WHERE TenantId = @TenantId AND UserId = @UserId AND TokenHash = @Hash",
-                    new { auth.TenantId, UserId = userId, Hash = AuthService.HashToken(request.RefreshToken) }, ct);
+                    "SELECT SessionId FROM dbo.tbl_ID_RefreshToken WHERE UserId = @UserId AND TokenHash = @Hash",
+                    new { UserId = userId, Hash = AuthService.HashToken(request.RefreshToken) }, ct);
                 if (sessionId is not null && sessionId != context.SessionId)
                 {
                     await auth.RevokeSessionAsync(sessionId, ct);

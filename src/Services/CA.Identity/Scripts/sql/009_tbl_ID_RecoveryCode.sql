@@ -8,7 +8,6 @@ BEGIN
     CREATE TABLE dbo.tbl_ID_RecoveryCode
     (
         Id uniqueidentifier NOT NULL CONSTRAINT DF_tbl_ID_RecoveryCode_Id DEFAULT (NEWSEQUENTIALID()),
-        TenantId nvarchar(128) NOT NULL,
         UserId nvarchar(128) NOT NULL,
         BatchId uniqueidentifier NOT NULL,
         CodeHash binary(32) NOT NULL,
@@ -18,12 +17,12 @@ BEGIN
         ConsumedFromIp nvarchar(64) NULL,
         RevokedAtUtc datetime2(3) NULL,
         CONSTRAINT PK_tbl_ID_RecoveryCode PRIMARY KEY (Id),
-        CONSTRAINT FK_tbl_ID_RecoveryCode_User FOREIGN KEY (TenantId, UserId)
-            REFERENCES dbo.tbl_ID_User (TenantId, Id)
+        CONSTRAINT FK_tbl_ID_RecoveryCode_User FOREIGN KEY (UserId)
+            REFERENCES dbo.tbl_ID_User (Id)
     );
 
     CREATE INDEX IX_tbl_ID_RecoveryCode_Available
-        ON dbo.tbl_ID_RecoveryCode (TenantId, UserId, BatchId)
+        ON dbo.tbl_ID_RecoveryCode (UserId, BatchId)
         INCLUDE (CodeHash, Salt)
         WHERE ConsumedAtUtc IS NULL AND RevokedAtUtc IS NULL;
 END;

@@ -8,7 +8,6 @@ BEGIN
     CREATE TABLE dbo.tbl_ID_OutboxEvent
     (
         Id uniqueidentifier NOT NULL CONSTRAINT PK_tbl_ID_OutboxEvent PRIMARY KEY,
-        TenantId nvarchar(128) NOT NULL,
         EventType nvarchar(200) NOT NULL,
         PayloadJson nvarchar(max) NOT NULL,
         OccurredAt datetime2(3) NOT NULL,
@@ -18,6 +17,6 @@ BEGIN
     );
 
     CREATE INDEX IX_tbl_ID_OutboxEvent_Pending
-        ON dbo.tbl_ID_OutboxEvent (TenantId, ProcessedAt, OccurredAt)
+        ON dbo.tbl_ID_OutboxEvent (ProcessedAt, OccurredAt)
         WHERE ProcessedAt IS NULL;
 END;

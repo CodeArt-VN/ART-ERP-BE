@@ -1,6 +1,6 @@
 using CA.DAL;
 
-namespace CA.Identity.Auth;
+namespace CA.Identity.Infrastructure;
 
 /// <summary>
 /// Reads login rows from <c>AspNetUsers</c> through DAL.

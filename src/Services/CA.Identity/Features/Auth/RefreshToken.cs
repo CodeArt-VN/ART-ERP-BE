@@ -44,24 +44,24 @@ public static class RefreshToken
         var invalid = AuthResults.Error(StatusCodes.Status401Unauthorized, "invalid_refresh_token", "The refresh token is invalid or has expired.");
         var hash = AuthService.HashToken(request.RefreshToken);
         var ownerId = await auth.Db.ExecuteScalarAsync<string>(
-            "SELECT UserId FROM dbo.tbl_ID_RefreshToken WHERE TenantId = @TenantId AND TokenHash = @Hash",
-            new { auth.TenantId, Hash = hash }, ct);
+            "SELECT UserId FROM dbo.tbl_ID_RefreshToken WHERE TokenHash = @Hash",
+            new { Hash = hash }, ct);
         if (ownerId is null) return invalid;
 
         await using var tx = await auth.Db.BeginTransactionAsync(ct);
 
         // Lock the user before the token, in the same order as security stamp rotation.
         await auth.Db.ExecuteScalarAsync<string>(
-            "SELECT Id FROM dbo.tbl_ID_User WITH (UPDLOCK, HOLDLOCK) WHERE TenantId = @TenantId AND Id = @Id",
-            new { auth.TenantId, Id = ownerId }, ct);
+            "SELECT Id FROM dbo.tbl_ID_User WITH (UPDLOCK, HOLDLOCK) WHERE Id = @Id",
+            new { Id = ownerId }, ct);
 
         var row = await auth.Db.QueryFirstOrDefaultAsync<RefreshRow>(
             """
             SELECT Id, UserId, SessionId, SecurityStamp, Amr, Acr, AuthTimeUtc, ExpiresAtUtc, ConsumedAtUtc, RevokedAtUtc
             FROM dbo.tbl_ID_RefreshToken WITH (UPDLOCK, HOLDLOCK)
-            WHERE TenantId = @TenantId AND TokenHash = @Hash
+            WHERE TokenHash = @Hash
             """,
-            new { auth.TenantId, Hash = hash }, ct, role: DbRole.Primary);
+            new { Hash = hash }, ct, role: DbRole.Primary);
 
         if (row is null || row.RevokedAtUtc is not null || AuthService.Utc(row.ExpiresAtUtc) <= auth.Now)
         {
@@ -94,8 +94,8 @@ public static class RefreshToken
         }
 
         await auth.Db.ExecuteAsync(
-            "UPDATE dbo.tbl_ID_RefreshToken SET ConsumedAtUtc = SYSUTCDATETIME() WHERE TenantId = @TenantId AND Id = @Id",
-            new { auth.TenantId, row.Id }, ct);
+            "UPDATE dbo.tbl_ID_RefreshToken SET ConsumedAtUtc = SYSUTCDATETIME() WHERE Id = @Id",
+            new { row.Id }, ct);
 
         var context = new AuthContext(row.Amr.Split(' ', StringSplitOptions.RemoveEmptyEntries), row.Acr, AuthService.Utc(row.AuthTimeUtc), row.SessionId);
         var tokens = await auth.IssuePairAsync(user, context, AuthService.Utc(row.ExpiresAtUtc), ct);

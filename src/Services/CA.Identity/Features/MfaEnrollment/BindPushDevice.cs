@@ -85,29 +85,28 @@ public static class BindPushDevice
             await auth.Db.ExecuteAsync(
                 """
                 UPDATE dbo.tbl_ID_MfaFactor SET Status = 'Revoked', RevokedAtUtc = SYSUTCDATETIME()
-                WHERE TenantId = @TenantId AND UserId = @UserId AND FactorType = 'Push' AND Status <> 'Revoked'
+                WHERE UserId = @UserId AND FactorType = 'Push' AND Status <> 'Revoked'
                   AND PushProvider = @Provider AND PushDeviceId = @DeviceId
                 """,
-                new { auth.TenantId, UserId = user.Id, Provider = provider.ToString(), DeviceId = deviceId }, ct);
+                new { UserId = user.Id, Provider = provider.ToString(), DeviceId = deviceId }, ct);
 
             var count = await auth.Db.ExecuteScalarAsync<int>(
-                "SELECT COUNT(1) FROM dbo.tbl_ID_MfaFactor WHERE TenantId = @TenantId AND UserId = @UserId AND FactorType = 'Push' AND Status = 'Active'",
-                new { auth.TenantId, UserId = user.Id }, ct);
+                "SELECT COUNT(1) FROM dbo.tbl_ID_MfaFactor WHERE UserId = @UserId AND FactorType = 'Push' AND Status = 'Active'",
+                new { UserId = user.Id }, ct);
             if (count >= 5) return AuthResults.Conflict("The maximum number of push devices has been reached.");
 
             await auth.Db.ExecuteAsync(
                 """
                 INSERT INTO dbo.tbl_ID_MfaFactor
-                    (Id, TenantId, UserId, FactorType, Status, DisplayName, SecretCiphertext, KeyVersion,
+                    (Id, UserId, FactorType, Status, DisplayName, SecretCiphertext, KeyVersion,
                      PushProvider, PushDeviceId, PushTokenHash, PushDeviceSecretHash, ConfirmedAtUtc)
                 VALUES
-                    (@Id, @TenantId, @UserId, 'Push', 'Active', @DisplayName, @Ciphertext, @KeyVersion,
+                    (@Id, @UserId, 'Push', 'Active', @DisplayName, @Ciphertext, @KeyVersion,
                      @Provider, @DeviceId, @TokenHash, @SecretHash, SYSUTCDATETIME())
                 """,
                 new
                 {
                     Id = factorId,
-                    auth.TenantId,
                     UserId = user.Id,
                     DisplayName = displayName,
                     encrypted.Ciphertext,

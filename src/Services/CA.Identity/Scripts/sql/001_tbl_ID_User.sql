@@ -8,7 +8,6 @@ IF OBJECT_ID(N'dbo.tbl_ID_User', N'U') IS NULL
 BEGIN
     CREATE TABLE dbo.tbl_ID_User
     (
-        TenantId nvarchar(128) NOT NULL,
         Id nvarchar(128) NOT NULL,
         UserName nvarchar(256) NOT NULL,
         NormalizedUserName nvarchar(256) NOT NULL,
@@ -33,15 +32,15 @@ BEGIN
         IsDeleted bit NOT NULL CONSTRAINT DF_tbl_ID_User_IsDeleted DEFAULT (0),
         IsDisabled bit NOT NULL CONSTRAINT DF_tbl_ID_User_IsDisabled DEFAULT (0),
         RowVersion rowversion NOT NULL,
-        CONSTRAINT PK_tbl_ID_User PRIMARY KEY (TenantId, Id),
+        CONSTRAINT PK_tbl_ID_User PRIMARY KEY (Id),
         CONSTRAINT CK_tbl_ID_User_AccessFailedCount CHECK (AccessFailedCount >= 0)
     );
 
     CREATE UNIQUE INDEX UX_tbl_ID_User_NormalizedUserName
-        ON dbo.tbl_ID_User (TenantId, NormalizedUserName)
+        ON dbo.tbl_ID_User (NormalizedUserName)
         WHERE IsDeleted = 0;
 
     CREATE UNIQUE INDEX UX_tbl_ID_User_NormalizedEmail
-        ON dbo.tbl_ID_User (TenantId, NormalizedEmail)
+        ON dbo.tbl_ID_User (NormalizedEmail)
         WHERE IsDeleted = 0 AND NormalizedEmail IS NOT NULL;
 END;

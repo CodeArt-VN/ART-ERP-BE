@@ -9,7 +9,6 @@ BEGIN
     CREATE TABLE dbo.tbl_ID_RefreshToken
     (
         Id uniqueidentifier NOT NULL CONSTRAINT DF_tbl_ID_RefreshToken_Id DEFAULT (NEWSEQUENTIALID()),
-        TenantId nvarchar(128) NOT NULL,
         UserId nvarchar(128) NOT NULL,
         SessionId nvarchar(64) NOT NULL,
         TokenHash binary(32) NOT NULL,
@@ -26,15 +25,15 @@ BEGIN
         DeviceInfo nvarchar(512) NULL,
         IpAddress nvarchar(64) NULL,
         CONSTRAINT PK_tbl_ID_RefreshToken PRIMARY KEY (Id),
-        CONSTRAINT FK_tbl_ID_RefreshToken_User FOREIGN KEY (TenantId, UserId)
-            REFERENCES dbo.tbl_ID_User (TenantId, Id),
-        CONSTRAINT UQ_tbl_ID_RefreshToken_TokenHash UNIQUE (TenantId, TokenHash)
+        CONSTRAINT FK_tbl_ID_RefreshToken_User FOREIGN KEY (UserId)
+            REFERENCES dbo.tbl_ID_User (Id),
+        CONSTRAINT UQ_tbl_ID_RefreshToken_TokenHash UNIQUE (TokenHash)
     );
 
     CREATE INDEX IX_tbl_ID_RefreshToken_Session
-        ON dbo.tbl_ID_RefreshToken (TenantId, SessionId)
+        ON dbo.tbl_ID_RefreshToken (SessionId)
         INCLUDE (UserId, ExpiresAtUtc, ConsumedAtUtc, RevokedAtUtc);
 
     CREATE INDEX IX_tbl_ID_RefreshToken_User
-        ON dbo.tbl_ID_RefreshToken (TenantId, UserId, RevokedAtUtc);
+        ON dbo.tbl_ID_RefreshToken (UserId, RevokedAtUtc);
 END;

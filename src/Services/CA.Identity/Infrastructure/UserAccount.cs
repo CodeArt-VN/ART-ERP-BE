@@ -1,4 +1,4 @@
-namespace CA.Identity.Auth;
+namespace CA.Identity.Infrastructure;
 
 /// <summary>User account used for authentication.</summary>
 public sealed class UserAccount

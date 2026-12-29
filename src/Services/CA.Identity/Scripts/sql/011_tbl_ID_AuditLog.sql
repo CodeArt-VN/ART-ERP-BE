@@ -9,7 +9,6 @@ BEGIN
     CREATE TABLE dbo.tbl_ID_AuditLog
     (
         Id bigint IDENTITY(1,1) NOT NULL,
-        TenantId nvarchar(128) NOT NULL,
         UserId nvarchar(128) NULL,
         FactorId uniqueidentifier NULL,
         FactorType varchar(16) NULL,
@@ -28,8 +27,8 @@ BEGIN
     );
 
     CREATE INDEX IX_tbl_ID_AuditLog_User
-        ON dbo.tbl_ID_AuditLog (TenantId, UserId, OccurredAtUtc DESC);
+        ON dbo.tbl_ID_AuditLog (UserId, OccurredAtUtc DESC);
 
     CREATE INDEX IX_tbl_ID_AuditLog_Event
-        ON dbo.tbl_ID_AuditLog (TenantId, EventType, OccurredAtUtc DESC);
+        ON dbo.tbl_ID_AuditLog (EventType, OccurredAtUtc DESC);
 END;

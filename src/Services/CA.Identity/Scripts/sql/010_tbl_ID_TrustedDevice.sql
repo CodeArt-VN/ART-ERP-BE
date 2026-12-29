@@ -8,7 +8,6 @@ BEGIN
     CREATE TABLE dbo.tbl_ID_TrustedDevice
     (
         Id uniqueidentifier NOT NULL CONSTRAINT DF_tbl_ID_TrustedDevice_Id DEFAULT (NEWSEQUENTIALID()),
-        TenantId nvarchar(128) NOT NULL,
         UserId nvarchar(128) NOT NULL,
         DeviceTokenHash binary(32) NOT NULL,
         DeviceName nvarchar(128) NULL,
@@ -20,13 +19,13 @@ BEGIN
         LastUsedAtUtc datetime2(3) NULL,
         RevokedAtUtc datetime2(3) NULL,
         CONSTRAINT PK_tbl_ID_TrustedDevice PRIMARY KEY (Id),
-        CONSTRAINT FK_tbl_ID_TrustedDevice_User FOREIGN KEY (TenantId, UserId)
-            REFERENCES dbo.tbl_ID_User (TenantId, Id),
-        CONSTRAINT UQ_tbl_ID_TrustedDevice_DeviceTokenHash UNIQUE (TenantId, DeviceTokenHash),
+        CONSTRAINT FK_tbl_ID_TrustedDevice_User FOREIGN KEY (UserId)
+            REFERENCES dbo.tbl_ID_User (Id),
+        CONSTRAINT UQ_tbl_ID_TrustedDevice_DeviceTokenHash UNIQUE (DeviceTokenHash),
         CONSTRAINT CK_tbl_ID_TrustedDevice_Expiry CHECK (ExpiresAtUtc > CreatedAtUtc)
     );
 
     CREATE INDEX IX_tbl_ID_TrustedDevice_User
-        ON dbo.tbl_ID_TrustedDevice (TenantId, UserId, ExpiresAtUtc)
+        ON dbo.tbl_ID_TrustedDevice (UserId, ExpiresAtUtc)
         WHERE RevokedAtUtc IS NULL;
 END;

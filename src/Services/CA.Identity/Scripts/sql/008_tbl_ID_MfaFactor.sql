@@ -9,7 +9,6 @@ BEGIN
     CREATE TABLE dbo.tbl_ID_MfaFactor
     (
         Id uniqueidentifier NOT NULL CONSTRAINT DF_tbl_ID_MfaFactor_Id DEFAULT (NEWSEQUENTIALID()),
-        TenantId nvarchar(128) NOT NULL,
         UserId nvarchar(128) NOT NULL,
         FactorType varchar(16) NOT NULL,
         Status varchar(16) NOT NULL CONSTRAINT DF_tbl_ID_MfaFactor_Status DEFAULT ('Pending'),
@@ -42,8 +41,8 @@ BEGIN
         RevokedAtUtc datetime2(3) NULL,
         RowVersion rowversion NOT NULL,
         CONSTRAINT PK_tbl_ID_MfaFactor PRIMARY KEY (Id),
-        CONSTRAINT FK_tbl_ID_MfaFactor_User FOREIGN KEY (TenantId, UserId)
-            REFERENCES dbo.tbl_ID_User (TenantId, Id),
+        CONSTRAINT FK_tbl_ID_MfaFactor_User FOREIGN KEY (UserId)
+            REFERENCES dbo.tbl_ID_User (Id),
         CONSTRAINT CK_tbl_ID_MfaFactor_FactorType CHECK
             (FactorType IN ('WebAuthn', 'Totp', 'Push', 'EmailOtp')),
         CONSTRAINT CK_tbl_ID_MfaFactor_Status CHECK
@@ -77,25 +76,25 @@ BEGIN
     );
 
     CREATE INDEX IX_tbl_ID_MfaFactor_User
-        ON dbo.tbl_ID_MfaFactor (TenantId, UserId, Status, FactorType);
+        ON dbo.tbl_ID_MfaFactor (UserId, Status, FactorType);
 
     CREATE UNIQUE INDEX UX_tbl_ID_MfaFactor_Credential
-        ON dbo.tbl_ID_MfaFactor (TenantId, CredentialIdHash)
+        ON dbo.tbl_ID_MfaFactor (CredentialIdHash)
         WHERE CredentialIdHash IS NOT NULL AND Status <> 'Revoked';
 
     CREATE UNIQUE INDEX UX_tbl_ID_MfaFactor_ActiveTotp
-        ON dbo.tbl_ID_MfaFactor (TenantId, UserId)
+        ON dbo.tbl_ID_MfaFactor (UserId)
         WHERE FactorType = 'Totp' AND Status = 'Active';
 
     CREATE UNIQUE INDEX UX_tbl_ID_MfaFactor_PushDevice
-        ON dbo.tbl_ID_MfaFactor (TenantId, UserId, PushProvider, PushDeviceId)
+        ON dbo.tbl_ID_MfaFactor (UserId, PushProvider, PushDeviceId)
         WHERE FactorType = 'Push' AND Status <> 'Revoked';
 
     CREATE UNIQUE INDEX UX_tbl_ID_MfaFactor_ActiveOtp
-        ON dbo.tbl_ID_MfaFactor (TenantId, UserId, FactorType)
+        ON dbo.tbl_ID_MfaFactor (UserId, FactorType)
         WHERE FactorType = 'EmailOtp' AND Status = 'Active';
 
     CREATE INDEX IX_tbl_ID_MfaFactor_KeyVersion
-        ON dbo.tbl_ID_MfaFactor (TenantId, KeyVersion)
+        ON dbo.tbl_ID_MfaFactor (KeyVersion)
         WHERE KeyVersion IS NOT NULL;
 END;

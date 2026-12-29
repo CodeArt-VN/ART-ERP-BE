@@ -97,11 +97,11 @@ public static class EnrollEmailOtp
             if (!await auth.LockUserAsync(user, ct)) return AuthResults.Conflict("The account changed. Sign in again.");
             await auth.Db.ExecuteAsync(
                 """
-                DELETE FROM dbo.tbl_ID_MfaFactor WHERE TenantId = @TenantId AND UserId = @UserId AND FactorType = 'EmailOtp' AND Status = 'Pending';
-                INSERT INTO dbo.tbl_ID_MfaFactor (Id, TenantId, UserId, FactorType, Status, DisplayName, Destination)
-                VALUES (@Id, @TenantId, @UserId, 'EmailOtp', 'Pending', N'Email', @Destination);
+                DELETE FROM dbo.tbl_ID_MfaFactor WHERE UserId = @UserId AND FactorType = 'EmailOtp' AND Status = 'Pending';
+                INSERT INTO dbo.tbl_ID_MfaFactor (Id, UserId, FactorType, Status, DisplayName, Destination)
+                VALUES (@Id, @UserId, 'EmailOtp', 'Pending', N'Email', @Destination);
                 """,
-                new { Id = factorId, auth.TenantId, UserId = user.Id, Destination = email }, ct);
+                new { Id = factorId, UserId = user.Id, Destination = email }, ct);
             await tx.CommitAsync(ct);
         }
 
@@ -179,13 +179,13 @@ public static class EnrollEmailOtp
             await auth.Db.ExecuteAsync(
                 """
                 UPDATE dbo.tbl_ID_MfaFactor SET Status = 'Revoked', RevokedAtUtc = SYSUTCDATETIME()
-                WHERE TenantId = @TenantId AND UserId = @UserId AND FactorType = 'EmailOtp' AND Status = 'Active';
+                WHERE UserId = @UserId AND FactorType = 'EmailOtp' AND Status = 'Active';
                 UPDATE dbo.tbl_ID_MfaFactor SET Status = 'Active', ConfirmedAtUtc = SYSUTCDATETIME(), LastUsedAtUtc = SYSUTCDATETIME()
-                WHERE TenantId = @TenantId AND UserId = @UserId AND Id = @Id AND Status = 'Pending';
+                WHERE UserId = @UserId AND Id = @Id AND Status = 'Pending';
                 UPDATE dbo.tbl_ID_User SET EmailConfirmed = 1
-                WHERE TenantId = @TenantId AND Id = @UserId AND Email = @Destination;
+                WHERE Id = @UserId AND Email = @Destination;
                 """,
-                new { auth.TenantId, UserId = user.Id, Id = factorId, factor.Destination }, ct);
+                new { UserId = user.Id, Id = factorId, factor.Destination }, ct);
             await auth.RecordEnrollmentAsync(user, factorId, MfaFactorType.EmailOtp, ct);
             await tx.CommitAsync(ct);
         }

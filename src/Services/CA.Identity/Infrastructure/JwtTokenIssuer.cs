@@ -2,7 +2,6 @@ using System.Globalization;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
-using CA.Identity.Auth;
 using Microsoft.IdentityModel.Tokens;
 
 namespace CA.Identity.Infrastructure;
@@ -72,12 +71,11 @@ public static class AuthLevels
 }
 
 /// <summary>User an access token is issued for.</summary>
-/// <param name="TenantId">Tenant of the user.</param>
 /// <param name="UserId">User identifier.</param>
 /// <param name="UserName">Login name.</param>
 /// <param name="SecurityStamp">Current security stamp of the user.</param>
 /// <param name="Roles">Role codes assigned to the user.</param>
-public sealed record TokenSubject(string TenantId, string UserId, string UserName, string SecurityStamp, IReadOnlyList<string>? Roles = null);
+public sealed record TokenSubject(string UserId, string UserName, string SecurityStamp, IReadOnlyList<string>? Roles = null);
 
 /// <summary>Authentication context carried by an access token.</summary>
 /// <param name="Methods">Completed authentication methods (<c>amr</c>).</param>
@@ -144,15 +142,16 @@ public sealed class JwtTokenIssuer
     public TimeSpan StepUpTokenLifetime => TimeSpan.FromMinutes(Math.Clamp(_configuration.GetValue("Mfa:StepUp:TokenMinutes", 5), 1, 15));
 
     /// <summary>Mints an access token. Call only after every required factor has been verified.</summary>
+    /// <param name="tenantId">Tenant of the current request, written to the tenant claim.</param>
     /// <param name="subject">User the token is issued for.</param>
     /// <param name="context">Verified authentication context.</param>
     /// <param name="lifetime">Optional lifetime override.</param>
     /// <returns>The issued access token.</returns>
-    public IssuedAccessToken Issue(TokenSubject subject, AuthContext context, TimeSpan? lifetime = null)
+    public IssuedAccessToken Issue(string tenantId, TokenSubject subject, AuthContext context, TimeSpan? lifetime = null)
     {
         ArgumentNullException.ThrowIfNull(subject);
         ArgumentNullException.ThrowIfNull(context);
-        ArgumentException.ThrowIfNullOrWhiteSpace(subject.TenantId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
         ArgumentException.ThrowIfNullOrWhiteSpace(subject.UserId);
         ArgumentException.ThrowIfNullOrWhiteSpace(subject.UserName);
         ArgumentException.ThrowIfNullOrWhiteSpace(subject.SecurityStamp);
@@ -204,7 +203,7 @@ public sealed class JwtTokenIssuer
             new Claim(ClaimTypes.NameIdentifier, subject.UserId),
             new Claim(ClaimTypes.Name, subject.UserName),
             new Claim(JwtRegisteredClaimNames.UniqueName, subject.UserName),
-            new Claim(JwtTokenService.TenantClaim, subject.TenantId.Trim()),
+            new Claim(JwtTokenService.TenantClaim, tenantId.Trim()),
             new Claim(JwtRegisteredClaimNames.Jti, tokenId),
             new Claim(SessionClaim, context.SessionId),
             new Claim(SecurityStampClaim, subject.SecurityStamp),

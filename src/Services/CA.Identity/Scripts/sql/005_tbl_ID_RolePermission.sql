@@ -8,7 +8,6 @@ BEGIN
     CREATE TABLE dbo.tbl_ID_RolePermission
     (
         Id int IDENTITY(1,1) NOT NULL,
-        TenantId nvarchar(128) NOT NULL,
         RoleId int NOT NULL,
         PermissionId int NOT NULL,
         CreatedBy nvarchar(256) NULL,
@@ -21,6 +20,6 @@ BEGIN
     );
 
     CREATE UNIQUE INDEX UX_tbl_ID_RolePermission
-        ON dbo.tbl_ID_RolePermission (TenantId, RoleId, PermissionId)
+        ON dbo.tbl_ID_RolePermission (RoleId, PermissionId)
         WHERE IsDeleted = 0;
 END;

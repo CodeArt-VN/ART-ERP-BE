@@ -1,6 +1,6 @@
 using System.Security.Cryptography;
 
-namespace CA.Identity.Auth;
+namespace CA.Identity.Infrastructure;
 
 /// <summary>
 /// Verifies ASP.NET Identity v2/v3 hashes used by ART-DMS and writes Identity v3 hashes.

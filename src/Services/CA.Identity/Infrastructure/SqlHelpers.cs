@@ -18,13 +18,12 @@ public static class SqlHelpers
     public static Task WriteOutboxEventAsync(this IDataAccess db, string eventType, object payload, CancellationToken cancellationToken = default)
         => db.ExecuteAsync(
             """
-            INSERT INTO dbo.tbl_ID_OutboxEvent (Id, TenantId, EventType, PayloadJson, OccurredAt, RetryCount)
-            VALUES (@Id, @TenantId, @EventType, @PayloadJson, SYSUTCDATETIME(), 0)
+            INSERT INTO dbo.tbl_ID_OutboxEvent (Id, EventType, PayloadJson, OccurredAt, RetryCount)
+            VALUES (@Id, @EventType, @PayloadJson, SYSUTCDATETIME(), 0)
             """,
             new
             {
                 Id = Guid.NewGuid(),
-                db.TenantId,
                 EventType = eventType,
                 PayloadJson = JsonSerializer.Serialize(payload)
             },

@@ -1,5 +1,5 @@
 using CA.DAL;
-using CA.Identity.Auth;
+using CA.Identity.Infrastructure;
 
 namespace CA.Identity.Features.User;
 

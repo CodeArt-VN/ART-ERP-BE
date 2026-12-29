@@ -1,3 +1,3 @@
--- CA.Identity schema lives in scripts/sql/001..012.
+-- CA.Identity schema lives in scripts/sql/001..013.
 -- This file remains so existing copy-to-output still finds a Scripts folder.
 -- Run scripts/sql/*.sql in numeric order on each tenant business database.

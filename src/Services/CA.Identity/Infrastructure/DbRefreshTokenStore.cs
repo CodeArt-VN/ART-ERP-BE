@@ -17,22 +17,20 @@ public sealed class DbRefreshTokenStore : IRefreshTokenStore
     }
 
     /// <inheritdoc />
-    public string Issue(string tenantId, string userId, string userName, TimeSpan lifetime)
+    public string Issue(string userId, string userName, TimeSpan lifetime)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
         ArgumentException.ThrowIfNullOrWhiteSpace(userId);
 
         var raw = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
         _db.ExecuteAsync(
             """
             INSERT INTO dbo.tbl_ID_RefreshToken
-                (TenantId, UserId, SessionId, TokenHash, SecurityStamp, Amr, Acr, AuthTimeUtc, ExpiresAtUtc)
+                (UserId, SessionId, TokenHash, SecurityStamp, Amr, Acr, AuthTimeUtc, ExpiresAtUtc)
             VALUES
-                (@TenantId, @UserId, @SessionId, @TokenHash, N'', N'pwd', N'urn:art-erp:acr:1fa', SYSUTCDATETIME(), DATEADD(second, @Seconds, SYSUTCDATETIME()))
+                (@UserId, @SessionId, @TokenHash, N'', N'pwd', N'urn:art-erp:acr:1fa', SYSUTCDATETIME(), DATEADD(second, @Seconds, SYSUTCDATETIME()))
             """,
             new
             {
-                TenantId = tenantId.Trim(),
                 UserId = userId,
                 SessionId = Guid.NewGuid().ToString("N"),
                 TokenHash = Hash(raw),
@@ -42,10 +40,10 @@ public sealed class DbRefreshTokenStore : IRefreshTokenStore
     }
 
     /// <inheritdoc />
-    public bool TryRedeem(string tenantId, string refreshToken, out RefreshTokenRecord record)
+    public bool TryRedeem(string refreshToken, out RefreshTokenRecord record)
     {
         record = null!;
-        if (string.IsNullOrWhiteSpace(tenantId) || string.IsNullOrWhiteSpace(refreshToken))
+        if (string.IsNullOrWhiteSpace(refreshToken))
         {
             return false;
         }
@@ -55,9 +53,9 @@ public sealed class DbRefreshTokenStore : IRefreshTokenStore
             """
             SELECT UserId, ExpiresAtUtc, ConsumedAtUtc, RevokedAtUtc
             FROM dbo.tbl_ID_RefreshToken
-            WHERE TenantId = @TenantId AND TokenHash = @Hash
+            WHERE TokenHash = @Hash
             """,
-            new { TenantId = tenantId.Trim(), Hash = hash },
+            new { Hash = hash },
             role: DbRole.Primary).GetAwaiter().GetResult();
 
         if (row is null || row.RevokedAtUtc is not null || row.ConsumedAtUtc is not null || row.ExpiresAtUtc <= DateTime.UtcNow)
@@ -69,9 +67,9 @@ public sealed class DbRefreshTokenStore : IRefreshTokenStore
             """
             UPDATE dbo.tbl_ID_RefreshToken
             SET ConsumedAtUtc = SYSUTCDATETIME()
-            WHERE TenantId = @TenantId AND TokenHash = @Hash AND ConsumedAtUtc IS NULL AND RevokedAtUtc IS NULL
+            WHERE TokenHash = @Hash AND ConsumedAtUtc IS NULL AND RevokedAtUtc IS NULL
             """,
-            new { TenantId = tenantId.Trim(), Hash = hash }).GetAwaiter().GetResult();
+            new { Hash = hash }).GetAwaiter().GetResult();
         if (updated != 1)
         {
             return false;
@@ -79,7 +77,6 @@ public sealed class DbRefreshTokenStore : IRefreshTokenStore
 
         record = new RefreshTokenRecord
         {
-            TenantId = tenantId.Trim(),
             UserId = row.UserId,
             UserName = string.Empty,
             ExpiresAt = new DateTimeOffset(DateTime.SpecifyKind(row.ExpiresAtUtc, DateTimeKind.Utc))
@@ -88,9 +85,9 @@ public sealed class DbRefreshTokenStore : IRefreshTokenStore
     }
 
     /// <inheritdoc />
-    public void Revoke(string tenantId, string refreshToken)
+    public void Revoke(string refreshToken)
     {
-        if (string.IsNullOrWhiteSpace(tenantId) || string.IsNullOrWhiteSpace(refreshToken))
+        if (string.IsNullOrWhiteSpace(refreshToken))
         {
             return;
         }
@@ -99,15 +96,15 @@ public sealed class DbRefreshTokenStore : IRefreshTokenStore
             """
             UPDATE dbo.tbl_ID_RefreshToken
             SET RevokedAtUtc = SYSUTCDATETIME()
-            WHERE TenantId = @TenantId AND TokenHash = @Hash AND RevokedAtUtc IS NULL
+            WHERE TokenHash = @Hash AND RevokedAtUtc IS NULL
             """,
-            new { TenantId = tenantId.Trim(), Hash = Hash(refreshToken) }).GetAwaiter().GetResult();
+            new { Hash = Hash(refreshToken) }).GetAwaiter().GetResult();
     }
 
     /// <inheritdoc />
-    public void RevokeAllForUser(string tenantId, string userId)
+    public void RevokeAllForUser(string userId)
     {
-        if (string.IsNullOrWhiteSpace(tenantId) || string.IsNullOrWhiteSpace(userId))
+        if (string.IsNullOrWhiteSpace(userId))
         {
             return;
         }
@@ -116,9 +113,9 @@ public sealed class DbRefreshTokenStore : IRefreshTokenStore
             """
             UPDATE dbo.tbl_ID_RefreshToken
             SET RevokedAtUtc = SYSUTCDATETIME()
-            WHERE TenantId = @TenantId AND UserId = @UserId AND RevokedAtUtc IS NULL
+            WHERE UserId = @UserId AND RevokedAtUtc IS NULL
             """,
-            new { TenantId = tenantId.Trim(), UserId = userId }).GetAwaiter().GetResult();
+            new { UserId = userId }).GetAwaiter().GetResult();
     }
 
     private static byte[] Hash(string token) => SHA256.HashData(Encoding.UTF8.GetBytes(token));

@@ -75,15 +75,15 @@ public static class ConfirmTotp
             await auth.Db.ExecuteAsync(
                 """
                 UPDATE dbo.tbl_ID_MfaFactor SET Status = 'Revoked', RevokedAtUtc = SYSUTCDATETIME()
-                WHERE TenantId = @TenantId AND UserId = @UserId AND FactorType = 'Totp' AND Status = 'Active'
+                WHERE UserId = @UserId AND FactorType = 'Totp' AND Status = 'Active'
                 """,
-                new { auth.TenantId, UserId = user.Id }, ct);
+                new { UserId = user.Id }, ct);
             var activated = await auth.Db.ExecuteAsync(
                 """
                 UPDATE dbo.tbl_ID_MfaFactor SET Status = 'Active', ConfirmedAtUtc = SYSUTCDATETIME(), LastUsedAtUtc = SYSUTCDATETIME()
-                WHERE TenantId = @TenantId AND UserId = @UserId AND Id = @Id AND Status = 'Pending'
+                WHERE UserId = @UserId AND Id = @Id AND Status = 'Pending'
                 """,
-                new { auth.TenantId, UserId = user.Id, Id = factorId }, ct);
+                new { UserId = user.Id, Id = factorId }, ct);
             if (activated != 1) return AuthResults.InvalidChallenge();
 
             await auth.RecordEnrollmentAsync(user, factorId, MfaFactorType.Totp, ct);

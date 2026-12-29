@@ -275,18 +275,18 @@ internal sealed class MfaChallengeService
         var count = await _auth.Db.ExecuteScalarAsync<int>(
             """
             SELECT COUNT(1) FROM dbo.tbl_ID_AuditLog
-            WHERE TenantId = @TenantId AND UserId = @UserId AND OccurredAtUtc > DATEADD(minute, -15, SYSUTCDATETIME())
+            WHERE UserId = @UserId AND OccurredAtUtc > DATEADD(minute, -15, SYSUTCDATETIME())
               AND EventType IN ('ChallengeCreated', 'StepUpStarted', 'EnrollmentStarted')
               AND FactorType IN ('EmailOtp', 'Push')
             """,
-            new { _auth.TenantId, UserId = userId }, ct);
+            new { UserId = userId }, ct);
         return count >= limit;
     }
 
     private async Task SendPushAsync(MfaFactor factor, PushChallenge push, DateTimeOffset expires, CancellationToken ct)
     {
         var provider = Enum.Parse<PushProvider>(factor.PushProvider!);
-        var raw = _crypto.Decrypt(factor.Secret, factor.Binding);
+        var raw = _crypto.Decrypt(factor.Secret, factor.Binding(_auth.TenantId));
         string token;
         try
         {
@@ -438,8 +438,8 @@ internal sealed class MfaChallengeService
         if (factorId is { } used)
         {
             await _auth.Db.ExecuteAsync(
-                "UPDATE dbo.tbl_ID_MfaFactor SET LastUsedAtUtc = SYSUTCDATETIME() WHERE TenantId = @TenantId AND UserId = @UserId AND Id = @Id",
-                new { _auth.TenantId, UserId = user.Id, Id = used }, ct);
+                "UPDATE dbo.tbl_ID_MfaFactor SET LastUsedAtUtc = SYSUTCDATETIME() WHERE UserId = @UserId AND Id = @Id",
+                new { UserId = user.Id, Id = used }, ct);
         }
 
         var methods = AuthService.WithFactor(challenge.CompletedMethods, type, extra);
@@ -448,10 +448,10 @@ internal sealed class MfaChallengeService
             var now = DateTimeOffset.FromUnixTimeSeconds(_auth.Now.ToUnixTimeSeconds());
             var context = new AuthContext(methods, AuthLevels.StepUp, now, challenge.SessionId!);
             user.Roles = await _auth.LoadRoleCodesAsync(user.Id, ct);
-            var access = _auth.Issuer.Issue(user.Subject, context);
+            var access = _auth.Issuer.Issue(_auth.TenantId, user.Subject, context);
             await _auth.Db.ExecuteAsync(
-                "UPDATE dbo.tbl_ID_User SET AccessFailedCount = 0 WHERE TenantId = @TenantId AND Id = @Id",
-                new { _auth.TenantId, user.Id }, ct);
+                "UPDATE dbo.tbl_ID_User SET AccessFailedCount = 0 WHERE Id = @Id",
+                new { user.Id }, ct);
             await _auth.AuditAsync(user.Id, "StepUpVerified", "Success", ct, factorType: type, factorId: factorId, challengeRef: challenge.Ref);
             return AuthResults.Ok(_auth.Http, new TokenResponse(access.Token, access.ExpiresAt, null, null, context.Acr, methods, now));
         }
@@ -469,7 +469,7 @@ internal sealed class MfaChallengeService
     /// <summary>Verifies a TOTP code and atomically records the used time step.</summary>
     public async Task<bool> VerifyTotpAsync(MfaFactor factor, string? code, CancellationToken ct)
     {
-        var secret = _crypto.Decrypt(factor.Secret, factor.Binding);
+        var secret = _crypto.Decrypt(factor.Secret, factor.Binding(_auth.TenantId));
         long step;
         try
         {
@@ -487,10 +487,10 @@ internal sealed class MfaChallengeService
         var updated = await _auth.Db.ExecuteAsync(
             """
             UPDATE dbo.tbl_ID_MfaFactor SET LastUsedTimeStep = @Step
-            WHERE TenantId = @TenantId AND UserId = @UserId AND Id = @Id
+            WHERE UserId = @UserId AND Id = @Id
               AND (LastUsedTimeStep IS NULL OR LastUsedTimeStep < @Step)
             """,
-            new { _auth.TenantId, factor.UserId, factor.Id, Step = step }, ct);
+            new { factor.UserId, factor.Id, Step = step }, ct);
         return updated == 1;
     }
 
@@ -528,9 +528,9 @@ internal sealed class MfaChallengeService
             var updated = await _auth.Db.ExecuteAsync(
                 """
                 UPDATE dbo.tbl_ID_MfaFactor SET SignCount = @NewCount, IsBackedUp = @IsBackedUp
-                WHERE TenantId = @TenantId AND UserId = @UserId AND Id = @Id AND Status = 'Active' AND SignCount = @OldCount
+                WHERE UserId = @UserId AND Id = @Id AND Status = 'Active' AND SignCount = @OldCount
                 """,
-                new { _auth.TenantId, UserId = user.Id, factor.Id, NewCount = result.SignCount, result.IsBackedUp, OldCount = factor.SignCount.Value }, ct);
+                new { UserId = user.Id, factor.Id, NewCount = result.SignCount, result.IsBackedUp, OldCount = factor.SignCount.Value }, ct);
             return updated == 1 ? (null, factor.Id, result.UserVerified) : ("SignCountConflict", factor.Id, false);
         }
         catch (WebAuthnException ex)

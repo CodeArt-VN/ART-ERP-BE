@@ -1,4 +1,3 @@
-using CA.Identity.Auth;
 using CA.Identity.Infrastructure;
 using Challenge = CA.Identity.Infrastructure.MfaChallenge;
 

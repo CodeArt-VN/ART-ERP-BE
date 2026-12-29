@@ -98,16 +98,15 @@ public static class FinishWebAuthn
             await auth.Db.ExecuteAsync(
                 """
                 INSERT INTO dbo.tbl_ID_MfaFactor
-                    (Id, TenantId, UserId, FactorType, Status, DisplayName, CredentialId, CredentialIdHash, PublicKey, CoseAlgorithm,
+                    (Id, UserId, FactorType, Status, DisplayName, CredentialId, CredentialIdHash, PublicKey, CoseAlgorithm,
                      SignCount, RpId, UserHandle, AaGuid, Transports, IsBackupEligible, IsBackedUp, ConfirmedAtUtc)
                 VALUES
-                    (@Id, @TenantId, @UserId, 'WebAuthn', 'Active', @DisplayName, @CredentialId, @CredentialIdHash, @PublicKey, @Algorithm,
+                    (@Id, @UserId, 'WebAuthn', 'Active', @DisplayName, @CredentialId, @CredentialIdHash, @PublicKey, @Algorithm,
                      @SignCount, @RpId, @UserHandle, @AaGuid, @Transports, @IsBackupEligible, @IsBackedUp, SYSUTCDATETIME())
                 """,
                 new
                 {
                     Id = factorId,
-                    auth.TenantId,
                     UserId = user.Id,
                     DisplayName = displayName,
                     credential.CredentialId,

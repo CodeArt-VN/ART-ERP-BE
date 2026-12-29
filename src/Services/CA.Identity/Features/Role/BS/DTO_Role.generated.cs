@@ -13,10 +13,6 @@ public partial class RoleDto
     /// <summary>Id.</summary>
     public int Id { get; set; }
 
-    /// <summary>TenantId.</summary>
-    [MaxLength(128)]
-    public string? TenantId { get; set; }
-
     /// <summary>Code.</summary>
     [Required, MaxLength(64)]
     public string Code { get; set; } = string.Empty;

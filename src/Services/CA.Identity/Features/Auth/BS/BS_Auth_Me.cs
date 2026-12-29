@@ -17,9 +17,9 @@ public static partial class BS_Auth
             """
             SELECT Id, UserName, Email, FullName
             FROM dbo.tbl_ID_User
-            WHERE TenantId = @TenantId AND Id = @Id AND IsDeleted = 0 AND IsActive = 1
+            WHERE Id = @Id AND IsDeleted = 0 AND IsActive = 1
             """,
-            new { db.TenantId, Id = userId }, ct, role: DbRole.ReadOnly);
+            new { Id = userId }, ct, role: DbRole.ReadOnly);
         if (user is null) return null;
 
         var grants = await db.QueryCachedAsync<MeGrant>(
@@ -28,14 +28,14 @@ public static partial class BS_Auth
             SELECT r.Code AS RoleCode, p.Code AS PermissionCode
             FROM dbo.tbl_ID_UserRole ur
             INNER JOIN dbo.tbl_ID_Role r
-                ON r.TenantId = ur.TenantId AND r.Id = ur.RoleId AND r.IsDeleted = 0
+                ON r.Id = ur.RoleId AND r.IsDeleted = 0
             LEFT JOIN dbo.tbl_ID_RolePermission rp
-                ON rp.TenantId = ur.TenantId AND rp.RoleId = r.Id AND rp.IsDeleted = 0
+                ON rp.RoleId = r.Id AND rp.IsDeleted = 0
             LEFT JOIN dbo.tbl_ID_Permission p
-                ON p.TenantId = ur.TenantId AND p.Id = rp.PermissionId AND p.IsDeleted = 0
-            WHERE ur.TenantId = @TenantId AND ur.UserId = @UserId AND ur.IsDeleted = 0
+                ON p.Id = rp.PermissionId AND p.IsDeleted = 0
+            WHERE ur.UserId = @UserId AND ur.IsDeleted = 0
             """,
-            new { db.TenantId, UserId = userId },
+            new { UserId = userId },
             role: DbRole.ReadOnly,
             cancellationToken: ct);
 

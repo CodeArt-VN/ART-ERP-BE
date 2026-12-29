@@ -1,5 +1,4 @@
 using CA.DAL;
-using CA.Identity.Auth;
 using CA.Identity.Contracts;
 using CA.Identity.Infrastructure;
 
@@ -23,10 +22,10 @@ public static partial class BS_User
             $"""
             SELECT {SelectColumns}
             FROM dbo.tbl_ID_User
-            WHERE TenantId = @TenantId AND IsDeleted = 0
+            WHERE IsDeleted = 0
             ORDER BY UserName
             """,
-            new { db.TenantId }, ct, role: DbRole.ReadOnly);
+            cancellationToken: ct, role: DbRole.ReadOnly);
 
     /// <summary>Gets one user of the current tenant.</summary>
     /// <param name="db">Data access.</param>
@@ -38,9 +37,9 @@ public static partial class BS_User
             $"""
             SELECT {SelectColumns}
             FROM dbo.tbl_ID_User
-            WHERE TenantId = @TenantId AND Id = @Id AND IsDeleted = 0
+            WHERE Id = @Id AND IsDeleted = 0
             """,
-            new { db.TenantId, Id = id }, ct, role: DbRole.ReadOnly);
+            new { Id = id }, ct, role: DbRole.ReadOnly);
 
     /// <summary>Creates a user. Returns an error message, or the created row.</summary>
     /// <param name="db">Data access.</param>
@@ -67,25 +66,24 @@ public static partial class BS_User
         var clash = await db.ExecuteScalarAsync<int>(
             """
             SELECT COUNT(1) FROM dbo.tbl_ID_User
-            WHERE TenantId = @TenantId AND IsDeleted = 0
+            WHERE IsDeleted = 0
               AND (NormalizedUserName = @NormalizedUser OR NormalizedEmail = @NormalizedEmail OR Id = @Id)
             """,
-            new { db.TenantId, NormalizedUser = normalizedUser, NormalizedEmail = normalizedEmail, Id = id }, ct, role: DbRole.ReadOnly);
+            new { NormalizedUser = normalizedUser, NormalizedEmail = normalizedEmail, Id = id }, ct, role: DbRole.ReadOnly);
         if (clash > 0) return ("UserName, Email, or Id already exists.", null);
 
         await using var tx = await db.BeginTransactionAsync(ct);
         await db.ExecuteAsync(
             """
             INSERT INTO dbo.tbl_ID_User
-                (TenantId, Id, UserName, NormalizedUserName, Email, NormalizedEmail, PhoneNumber, FullName,
+                (Id, UserName, NormalizedUserName, Email, NormalizedEmail, PhoneNumber, FullName,
                  PasswordHash, SecurityStamp, MustChangePassword, IsActive, MfaRequired, CreatedBy, ModifiedBy, IsDeleted, IsDisabled)
             VALUES
-                (@TenantId, @Id, @UserName, @NormalizedUserName, @Email, @NormalizedEmail, @PhoneNumber, @FullName,
+                (@Id, @UserName, @NormalizedUserName, @Email, @NormalizedEmail, @PhoneNumber, @FullName,
                  @PasswordHash, @SecurityStamp, 0, @IsActive, @MfaRequired, @Actor, @Actor, 0, @IsDisabled)
             """,
             new
             {
-                db.TenantId,
                 Id = id,
                 UserName = userName,
                 NormalizedUserName = normalizedUser,
@@ -100,7 +98,7 @@ public static partial class BS_User
                 Actor = actor,
                 IsDisabled = request.IsActive == false
             }, ct);
-        await db.WriteOutboxEventAsync(UserCreatedEvent.EventType, new UserCreatedEvent(db.TenantId, id, userName, email, DateTime.UtcNow), ct);
+        await db.WriteOutboxEventAsync(UserCreatedEvent.EventType, new UserCreatedEvent(id, userName, email, DateTime.UtcNow), ct);
         await tx.CommitAsync(ct);
         return (null, await Get(db, id, ct));
     }
@@ -125,10 +123,10 @@ public static partial class BS_User
         var clash = await db.ExecuteScalarAsync<int>(
             """
             SELECT COUNT(1) FROM dbo.tbl_ID_User
-            WHERE TenantId = @TenantId AND IsDeleted = 0 AND Id <> @Id
+            WHERE IsDeleted = 0 AND Id <> @Id
               AND (NormalizedUserName = @NormalizedUser OR (@NormalizedEmail IS NOT NULL AND NormalizedEmail = @NormalizedEmail))
             """,
-            new { db.TenantId, Id = id, NormalizedUser = normalizedUser, NormalizedEmail = normalizedEmail }, ct, role: DbRole.ReadOnly);
+            new { Id = id, NormalizedUser = normalizedUser, NormalizedEmail = normalizedEmail }, ct, role: DbRole.ReadOnly);
         if (clash > 0) return "UserName or Email already exists.";
 
         var isActive = request.IsActive ?? current.IsActive;
@@ -139,11 +137,10 @@ public static partial class BS_User
             SET UserName = @UserName, NormalizedUserName = @NormalizedUserName, Email = @Email, NormalizedEmail = @NormalizedEmail,
                 PhoneNumber = @PhoneNumber, FullName = @FullName, IsActive = @IsActive, IsDisabled = @IsDisabled,
                 MfaRequired = @MfaRequired, ModifiedBy = @Actor, ModifiedDate = SYSUTCDATETIME()
-            WHERE TenantId = @TenantId AND Id = @Id AND IsDeleted = 0
+            WHERE Id = @Id AND IsDeleted = 0
             """,
             new
             {
-                db.TenantId,
                 Id = id,
                 UserName = userName,
                 NormalizedUserName = normalizedUser,
@@ -156,10 +153,10 @@ public static partial class BS_User
                 MfaRequired = request.MfaRequired ?? current.MfaRequired,
                 Actor = actor
             }, ct);
-        await db.WriteOutboxEventAsync(UserUpdatedEvent.EventType, new UserUpdatedEvent(db.TenantId, id, userName, email, DateTime.UtcNow), ct);
+        await db.WriteOutboxEventAsync(UserUpdatedEvent.EventType, new UserUpdatedEvent(id, userName, email, DateTime.UtcNow), ct);
         if (!isActive)
         {
-            await db.WriteOutboxEventAsync(UserDisabledEvent.EventType, new UserDisabledEvent(db.TenantId, id, DateTime.UtcNow), ct);
+            await db.WriteOutboxEventAsync(UserDisabledEvent.EventType, new UserDisabledEvent(id, DateTime.UtcNow), ct);
             db.InvalidatePermissionCache(id);
         }
 
@@ -186,17 +183,17 @@ public static partial class BS_User
             """
             UPDATE dbo.tbl_ID_User
             SET IsDeleted = 1, IsActive = 0, IsDisabled = 1, ModifiedBy = @Actor, ModifiedDate = SYSUTCDATETIME()
-            WHERE TenantId = @TenantId AND Id = @Id AND IsDeleted = 0
+            WHERE Id = @Id AND IsDeleted = 0
             """,
-            new { db.TenantId, Id = id, Actor = actor }, ct);
+            new { Id = id, Actor = actor }, ct);
         await db.ExecuteAsync(
             """
             UPDATE dbo.tbl_ID_RefreshToken
             SET RevokedAtUtc = SYSUTCDATETIME()
-            WHERE TenantId = @TenantId AND UserId = @Id AND RevokedAtUtc IS NULL
+            WHERE UserId = @Id AND RevokedAtUtc IS NULL
             """,
-            new { db.TenantId, Id = id }, ct);
-        await db.WriteOutboxEventAsync(UserDisabledEvent.EventType, new UserDisabledEvent(db.TenantId, id, DateTime.UtcNow), ct);
+            new { Id = id }, ct);
+        await db.WriteOutboxEventAsync(UserDisabledEvent.EventType, new UserDisabledEvent(id, DateTime.UtcNow), ct);
         await tx.CommitAsync(ct);
         db.InvalidatePermissionCache(id);
         return null;

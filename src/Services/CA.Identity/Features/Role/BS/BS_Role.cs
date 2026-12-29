@@ -31,9 +31,9 @@ public static partial class BS_Role
         var exists = save.Context.Db.ExecuteScalarAsync<int>(
             """
             SELECT COUNT(1) FROM dbo.tbl_ID_Role
-            WHERE TenantId = @TenantId AND Code = @Code AND IsDeleted = 0 AND Id <> @Id
+            WHERE Code = @Code AND IsDeleted = 0 AND Id <> @Id
             """,
-            new { save.Context.Db.TenantId, save.Item.Code, save.Item.Id },
+            new { save.Item.Code, save.Item.Id },
             save.Context.CancellationToken,
             role: DbRole.ReadOnly).GetAwaiter().GetResult();
         return exists > 0 ? "Code already exists." : null;
@@ -47,9 +47,9 @@ public static partial class BS_Role
         var system = await delete.Context.Db.ExecuteScalarAsync<int>(
             """
             SELECT COUNT(1) FROM dbo.tbl_ID_Role
-            WHERE TenantId = @TenantId AND IsDeleted = 0 AND IsSystem = 1 AND Id IN @Ids
+            WHERE IsDeleted = 0 AND IsSystem = 1 AND Id IN @Ids
             """,
-            new { delete.Context.Db.TenantId, delete.Ids },
+            new { delete.Ids },
             delete.Context.CancellationToken);
         if (system > 0) throw new CrudException("Cannot delete system role.", 400);
     }
