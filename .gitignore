@@ -14,3 +14,4 @@ src/Services/CA.CRM/appsettings.json
 artifacts/
 .local/
 .DS_Store
+.env

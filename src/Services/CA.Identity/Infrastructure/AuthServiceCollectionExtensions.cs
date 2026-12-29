@@ -1,4 +1,4 @@
-namespace CA.Identity.Auth;
+namespace CA.Identity.Infrastructure;
 
 /// <summary>Registers the Identity authentication services.</summary>
 public static class AuthServiceCollectionExtensions

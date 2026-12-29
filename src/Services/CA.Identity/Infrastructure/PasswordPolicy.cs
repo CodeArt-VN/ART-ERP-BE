@@ -1,6 +1,6 @@
 using System.Text.RegularExpressions;
 
-namespace CA.Identity.Auth;
+namespace CA.Identity.Infrastructure;
 
 /// <summary>
 /// Password rules for Phase 0 login and future password changes.

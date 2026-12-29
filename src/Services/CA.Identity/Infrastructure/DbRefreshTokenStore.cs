@@ -2,7 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using CA.DAL;
 
-namespace CA.Identity.Auth;
+namespace CA.Identity.Infrastructure;
 
 /// <summary>Persists hashed refresh tokens in <c>dbo.tbl_ID_RefreshToken</c> through DAL.</summary>
 public sealed class DbRefreshTokenStore : IRefreshTokenStore
