@@ -57,7 +57,18 @@ public sealed class OutboxPublisherWorker : BackgroundService
                 foreach (var tenant in _tenants.All())
                 {
                     if (stoppingToken.IsCancellationRequested) break;
-                    await PublishTenantAsync(tenant, stoppingToken);
+                    try
+                    {
+                        await PublishTenantAsync(tenant, stoppingToken);
+                    }
+                    catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                    {
+                        throw;
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(ex, "Outbox publisher failed for tenant {TenantId}", tenant);
+                    }
                 }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)

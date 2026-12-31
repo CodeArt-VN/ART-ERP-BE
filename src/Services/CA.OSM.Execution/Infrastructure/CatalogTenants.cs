@@ -12,7 +12,7 @@ public sealed class CatalogTenants
     public CatalogTenants(IConfiguration configuration)
         => _catalog = configuration.GetConnectionString("Catalog") ?? configuration.GetConnectionString("TenantManagement");
 
-    /// <summary>Returns tenant ids with <c>Status = 1</c> and <c>IsDeleted = 0</c>.</summary>
+    /// <summary>Returns active tenant ids that have an active Catalog database mapping.</summary>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>Active tenant ids as strings.</returns>
     public async Task<IReadOnlyList<string>> ListActiveAsync(CancellationToken ct)
@@ -23,10 +23,11 @@ public sealed class CatalogTenants
         await connection.OpenAsync(ct);
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT Id
-            FROM dbo.Tenant
-            WHERE IsDeleted = 0 AND Status = 1
-            ORDER BY Id
+            SELECT t.Id
+            FROM dbo.Tenant t
+            INNER JOIN dbo.TenantDatabase d ON d.TenantId = t.Id AND d.Status = 1
+            WHERE t.IsDeleted = 0 AND t.Status = 1
+            ORDER BY t.Id
             """;
         var ids = new List<string>();
         await using var reader = await command.ExecuteReaderAsync(ct);

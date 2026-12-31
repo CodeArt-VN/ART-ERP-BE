@@ -48,8 +48,19 @@ public sealed class UserSyncBackfillWorker : BackgroundService
                 foreach (var tenant in _tenants.All())
                 {
                     if (_done.Contains(tenant)) continue;
-                    await BackfillAsync(tenant, stoppingToken);
-                    _done.Add(tenant);
+                    try
+                    {
+                        await BackfillAsync(tenant, stoppingToken);
+                        _done.Add(tenant);
+                    }
+                    catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                    {
+                        throw;
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(ex, "User sync backfill failed for tenant {TenantId}", tenant);
+                    }
                 }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)

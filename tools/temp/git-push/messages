@@ -1,0 +1,2 @@
+ART-ERP-BE	Load .env at startup, keep child services alive with traps, join TenantDatabase for active tenants, and guard per-tenant worker loops.
+.	Update run-be.md usage docs.

@@ -7,6 +7,51 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BE_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+ENV_FILE="$BE_ROOT/.env"
+
+# Load KEY=VALUE from ART-ERP-BE/.env into the process environment.
+# Do not `source` the file: connection strings contain `;` and spaces.
+# ASP.NET Core reads env vars after appsettings.json, so these values override.
+load_env_file() {
+  local file="$1"
+  local line key value loaded=0
+
+  if [[ ! -f "$file" ]]; then
+    echo "Missing env file: $file (copy from .env.example)" >&2
+    return 1
+  fi
+
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+    [[ -z "${line//[[:space:]]/}" ]] && continue
+    [[ "$line" =~ ^[[:space:]]*# ]] && continue
+    if [[ "$line" =~ ^[[:space:]]*export[[:space:]]+ ]]; then
+      line="${line#*export}"
+      line="${line#"${line%%[![:space:]]*}"}"
+    fi
+    if [[ "$line" != *=* ]]; then
+      echo "Invalid env line in $file (expected KEY=VALUE)" >&2
+      return 1
+    fi
+    key="${line%%=*}"
+    value="${line#*=}"
+    key="${key#"${key%%[![:space:]]*}"}"
+    key="${key%"${key##*[![:space:]]}"}"
+    if [[ ! "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+      echo "Invalid env key in $file: $key" >&2
+      return 1
+    fi
+    if [[ "$value" =~ ^\".*\"$ ]]; then
+      value="${value:1:${#value}-2}"
+    elif [[ "$value" =~ ^\'.*\'$ ]]; then
+      value="${value:1:${#value}-2}"
+    fi
+    export "$key=$value"
+    loaded=$((loaded + 1))
+  done < "$file"
+
+  echo ">> Loaded $loaded vars from $file (override appsettings)"
+}
 
 # Microservice projects and ports
 IDENTITY_CSPROJ="$BE_ROOT/src/Services/CA.Identity/CA.Identity.csproj"
@@ -18,6 +63,7 @@ CRM_CSPROJ="$BE_ROOT/src/Services/CA.CRM/CA.CRM.csproj"
 OSM_CSPROJ="$BE_ROOT/src/Services/CA.OSM/CA.OSM.csproj"
 OSM_EXEC_CSPROJ="$BE_ROOT/src/Services/CA.OSM.Execution/CA.OSM.Execution.csproj"
 
+# Health probe does not need secrets. Start path loads .env later.
 BE_URL="${ART_ERP_BE_URL:-http://127.0.0.1:5080}"
 HEALTH_URL="${BE_URL%/}/health"
 GATEWAY_URL="${ART_ERP_GATEWAY_URL:-http://127.0.0.1:5100}/health"
@@ -171,7 +217,7 @@ fi
 
 if [[ "${1:-}" == "-h" || "${1:-}" == "--help" || "${1:-}" == "help" ]]; then
   echo "Usage: $0 [--health]"
-  echo "  (default)  start all services if health is not 200"
+  echo "  (default)  load .env, then start all services if health is not 200"
   echo "  --health   probe only"
   exit 0
 fi
@@ -180,6 +226,8 @@ if [[ -n "${1:-}" ]]; then
   echo "Unknown arg: $1 (use --health)" >&2
   exit 1
 fi
+
+load_env_file "$ENV_FILE"
 
 if ! command -v dotnet >/dev/null 2>&1; then
   echo "dotnet SDK not found on PATH" >&2
@@ -298,9 +346,12 @@ while [[ $ELAPSED -lt $MAX_WAIT ]]; do
   done
 
   healthy=0
+  failed=""
   for check in probe probe_gateway probe_tenant probe_pm probe_masterdata probe_crm probe_osm probe_osm_exec; do
     if "$check" >/dev/null 2>&1; then
       healthy=$((healthy + 1))
+    else
+      failed="$failed $check"
     fi
   done
 
@@ -316,12 +367,28 @@ while [[ $ELAPSED -lt $MAX_WAIT ]]; do
     echo ">> CA.OSM.Execution    : $OSM_EXEC_URL"
     echo ">> Press Ctrl+C to stop all services (terminal close will also kill them)"
 
-    # Wait for child processes so they die when terminal closes
-    wait $PID_IDENTITY $PID_GATEWAY $PID_TENANT $PID_PM $PID_MASTERDATA $PID_CRM $PID_OSM $PID_OSM_EXEC
-    exit 0
+    stop_children() {
+      kill $PID_IDENTITY $PID_GATEWAY $PID_TENANT $PID_PM $PID_MASTERDATA $PID_CRM $PID_OSM $PID_OSM_EXEC 2>/dev/null || true
+    }
+    trap 'stop_children; exit 0' INT TERM
+
+    # Keep the script alive while children run. `wait` with set -e can exit early.
+    while true; do
+      for pid in $PID_IDENTITY $PID_GATEWAY $PID_TENANT $PID_PM $PID_MASTERDATA $PID_CRM $PID_OSM $PID_OSM_EXEC; do
+        if ! kill -0 "$pid" 2>/dev/null; then
+          echo ">> Service process $pid exited" >&2
+          stop_children
+          exit 1
+        fi
+      done
+      sleep 2
+    done
   fi
 done
 
 echo ">> Timeout waiting for services to start"
+for check in probe probe_gateway probe_tenant probe_pm probe_masterdata probe_crm probe_osm probe_osm_exec; do
+  "$check" || true
+done
 kill $PID_IDENTITY $PID_GATEWAY $PID_TENANT $PID_PM $PID_MASTERDATA $PID_CRM $PID_OSM $PID_OSM_EXEC 2>/dev/null || true
 exit 1
