@@ -6,7 +6,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BE_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 OUT_DIR="$BE_ROOT/artifacts/openapi"
-SERVICES=(CA.Identity CA.TenantManagement CA.PM CA.CRM CA.MasterData)
+SERVICES=(CA.Identity CA.TenantManagement CA.PM CA.CRM CA.MasterData CA.OSM CA.OSM.Execution)
 
 ensure_appsettings() {
   local dir="$1"

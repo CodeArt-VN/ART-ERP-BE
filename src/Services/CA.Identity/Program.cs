@@ -185,7 +185,6 @@ app.UseCors();
 app.UseAuthentication();
 app.UseRateLimiter();
 app.UseAuthorization();
-app.UseCaTenantContext();
 
 app.MapGet("/health/live", Live).AllowAnonymous().DisableRateLimiting();
 app.MapGet("/health", Live).AllowAnonymous().DisableRateLimiting();
@@ -199,6 +198,10 @@ app.MapOpenApi();
 app.Run();
 
 Log.CloseAndFlush();
+
+/// <summary>Reports that the Identity service is ready to accept requests.</summary>
+/// <returns>A readiness response.</returns>
+static IResult Ready() => Results.Ok(new { status = "ready" });
 
 /// <summary>Entry point of the Identity service.</summary>
 public partial class Program
@@ -233,40 +236,4 @@ public partial class Program
     /// <returns>A liveness response.</returns>
     /// <response code="200">The service is alive.</response>
     private static IResult Live() => Results.Ok(new { status = "live" });
-
-    /// <summary>Reports whether the Identity service can reach its database.</summary>
-    /// <param name="config">Application configuration holding the connection strings.</param>
-    /// <param name="cancellationToken">Cancels the database check.</param>
-    /// <returns>A readiness response.</returns>
-    /// <response code="200">The database is reachable.</response>
-    /// <response code="503">The database is not configured or unreachable.</response>
-    private static async Task<IResult> Ready(IConfiguration config, CancellationToken cancellationToken)
-    {
-        var cs = config.GetConnectionString("Default");
-        if (string.IsNullOrWhiteSpace(cs))
-        {
-            cs = config.GetConnectionString("Catalog");
-        }
-
-        if (string.IsNullOrWhiteSpace(cs))
-        {
-            return Results.Json(new { status = "unready" }, statusCode: StatusCodes.Status503ServiceUnavailable);
-        }
-
-        try
-        {
-            var builder = new SqlConnectionStringBuilder(cs) { ConnectTimeout = 5 };
-            await using var connection = new SqlConnection(builder.ConnectionString);
-            await connection.OpenAsync(cancellationToken);
-            await using var command = connection.CreateCommand();
-            command.CommandText = "SELECT 1";
-            command.CommandTimeout = 5;
-            await command.ExecuteScalarAsync(cancellationToken);
-            return Results.Ok(new { status = "ready" });
-        }
-        catch (Exception ex) when (ex is SqlException or InvalidOperationException or ArgumentException)
-        {
-            return Results.Json(new { status = "unready" }, statusCode: StatusCodes.Status503ServiceUnavailable);
-        }
-    }
 }

@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <AssemblyName>CA.OSM.Execution</AssemblyName>
+    <RootNamespace>CA.OSM.Execution</RootNamespace>
+    <UserSecretsId>ca-osm-execution</UserSecretsId>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\Shared\CA.DAL\CA.DAL.csproj" />
+    <ProjectReference Include="..\..\Shared\CA.Auth\CA.Auth.csproj" />
+    <ProjectReference Include="..\..\Shared\CA.Monitor\CA.Monitor.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="StackExchange.Redis" />
+  </ItemGroup>
+</Project>

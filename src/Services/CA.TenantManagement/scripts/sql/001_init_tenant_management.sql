@@ -255,7 +255,7 @@ BEGIN
         Id INT IDENTITY(1, 1) NOT NULL,
         TenantId INT NOT NULL,
         KeyPrefix NVARCHAR(16) NOT NULL,
-        KeyHash BINARY(32) NOT NULL,
+        KeyHash NVARCHAR(64) NOT NULL,
         Name NVARCHAR(256) NOT NULL CONSTRAINT DF_TenantClientKey_Name DEFAULT (N'Client key'),
         Status TINYINT NOT NULL CONSTRAINT DF_TenantClientKey_Status DEFAULT (1),
         ExpireDate DATETIME2(0) NULL,

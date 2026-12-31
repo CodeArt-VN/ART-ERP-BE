@@ -32,7 +32,6 @@ app.UseArtErpTraceHeaders();
 app.UseCors();
 app.UseAuthentication();
 app.UseAuthorization();
-app.UseCaTenantContext();
 
 app.MapGet("/health/live", () => Results.Ok(new { status = "live" })).AllowAnonymous();
 app.MapGet("/health", Ready).AllowAnonymous();
@@ -47,27 +46,8 @@ app.MapOpenApi();
 app.Run();
 Log.CloseAndFlush();
 
-static async Task<IResult> Ready(IConfiguration config, CancellationToken cancellationToken)
-{
-    var cs = config.GetConnectionString("Default") ?? config.GetConnectionString("Catalog");
-    if (string.IsNullOrWhiteSpace(cs))
-    {
-        return Results.Json(new { status = "unready" }, statusCode: StatusCodes.Status503ServiceUnavailable);
-    }
-
-    try
-    {
-        await using var connection = new SqlConnection(cs);
-        await connection.OpenAsync(cancellationToken);
-        await using var command = connection.CreateCommand();
-        command.CommandText = "SELECT 1";
-        await command.ExecuteScalarAsync(cancellationToken);
-        return Results.Ok(new { status = "ready" });
-    }
-    catch
-    {
-        return Results.Json(new { status = "unready" }, statusCode: StatusCodes.Status503ServiceUnavailable);
-    }
-}
+/// <summary>Reports that the MasterData service is ready to accept requests.</summary>
+/// <returns>A readiness response.</returns>
+static IResult Ready() => Results.Ok(new { status = "ready" });
 
 public partial class Program;

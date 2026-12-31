@@ -11,6 +11,8 @@ src/Services/CA.TenantManagement/appsettings.Development.json
 src/Services/CA.PM/appsettings.json
 src/Services/CA.MasterData/appsettings.json
 src/Services/CA.CRM/appsettings.json
+src/Services/CA.OSM/appsettings.json
+src/Services/CA.OSM.Execution/appsettings.json
 artifacts/
 .local/
 .DS_Store

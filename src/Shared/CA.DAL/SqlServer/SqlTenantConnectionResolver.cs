@@ -9,8 +9,8 @@ using Microsoft.Extensions.Options;
 namespace CA.DAL;
 
 /// <summary>
-/// Maps <c>TenantId</c> to a tenant database. Catalog lookup is used for numeric ids;
-/// <c>Tenant:DefaultId</c> maps to <c>ConnectionStrings:Default</c>.
+/// Maps <c>TenantId</c> to a tenant database. Catalog lookup is always required.
+/// No default tenant or default database - missing catalog data throws error.
 /// </summary>
 internal sealed class SqlTenantConnectionResolver : ITenantConnectionResolver, IDisposable
 {
@@ -99,69 +99,44 @@ internal sealed class SqlTenantConnectionResolver : ITenantConnectionResolver, I
                 return cached;
             }
 
-            // Shared by every waiter, so it is bounded by the command timeout instead of one caller's token.
-            var info = await ResolveUncachedAsync(tenantId, CancellationToken.None).ConfigureAwait(false);
-            if (_inflight.TryGetValue(tenantId, out var current) && ReferenceEquals(current, self))
+            // Catalog lookup is always required - no default tenant or database
+            var catalog = _configuration.GetConnectionString("Catalog")
+                ?? _configuration.GetConnectionString("TenantManagement");
+            if (string.IsNullOrWhiteSpace(catalog))
             {
-                var ttl = TimeSpan.FromMinutes(Math.Max(1, _options.TenantCacheMinutes));
-                _cache.Set(tenantId, info, new MemoryCacheEntryOptions
-                {
-                    AbsoluteExpirationRelativeToNow = ttl + TimeSpan.FromMilliseconds(Random.Shared.Next(0, 10_000)),
-                    Size = 1
-                });
+                throw new InvalidOperationException($"Cannot resolve a database for tenant '{tenantId}'. Catalog connection string is not configured.");
             }
 
-            return info;
+            if (!int.TryParse(tenantId, out var id) || id <= 0)
+            {
+                throw new InvalidOperationException($"TenantId '{tenantId}' is invalid. Must be a positive integer.");
+            }
+
+            _catalog ??= Normalize(new SqlConnectionStringBuilder(catalog), DbRole.Primary);
+            await using var connection = new SqlConnection(_catalog);
+            await connection.OpenAsync(CancellationToken.None).ConfigureAwait(false);
+
+            using var activity = DalTelemetry.Start("ResolveTenant", tenantId, DbRole.Primary);
+            var (server, database) = await DalTelemetry.TrackAsync(
+                activity, _logger, _options, "ResolveTenant", tenantId, DbRole.Primary, CancellationToken.None,
+                () => ReadCatalogAsync(connection, tenantId, id, CancellationToken.None)).ConfigureAwait(false);
+
+            var builder = new SqlConnectionStringBuilder(catalog)
+            {
+                InitialCatalog = database
+            };
+            if (!string.IsNullOrWhiteSpace(server))
+            {
+                builder.DataSource = server;
+            }
+
+            _logger.LogDebug("Resolved tenant database TenantId={TenantId} Database={Database}", tenantId, database);
+            return BuildInfo(tenantId, builder.ConnectionString, readOnlyOverride: null);
         }
         finally
         {
             _inflight.TryRemove(new KeyValuePair<string, Lazy<Task<TenantDbInfo>>>(tenantId, self));
         }
-    }
-
-    private async Task<TenantDbInfo> ResolveUncachedAsync(string tenantId, CancellationToken cancellationToken)
-    {
-        var defaultId = _configuration["Tenant:DefaultId"];
-        var defaultCs = _configuration.GetConnectionString("Default");
-        if (!string.IsNullOrWhiteSpace(defaultId)
-            && string.Equals(tenantId, defaultId, StringComparison.OrdinalIgnoreCase)
-            && !string.IsNullOrWhiteSpace(defaultCs))
-        {
-            return BuildInfo(tenantId, defaultCs, _configuration.GetConnectionString("ReadOnly"));
-        }
-
-        var catalog = _configuration.GetConnectionString("Catalog")
-            ?? _configuration.GetConnectionString("TenantManagement");
-        if (string.IsNullOrWhiteSpace(catalog))
-        {
-            throw new InvalidOperationException($"Cannot resolve a database for tenant '{tenantId}'.");
-        }
-
-        if (!int.TryParse(tenantId, out var id) || id <= 0)
-        {
-            throw new InvalidOperationException($"TenantId '{tenantId}' is invalid.");
-        }
-
-        _catalog ??= Normalize(new SqlConnectionStringBuilder(catalog), DbRole.Primary);
-        await using var connection = new SqlConnection(_catalog);
-        await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
-
-        using var activity = DalTelemetry.Start("ResolveTenant", tenantId, DbRole.Primary);
-        var (server, database) = await DalTelemetry.TrackAsync(
-            activity, _logger, _options, "ResolveTenant", tenantId, DbRole.Primary, cancellationToken,
-            () => ReadCatalogAsync(connection, tenantId, id, cancellationToken)).ConfigureAwait(false);
-
-        var builder = new SqlConnectionStringBuilder(catalog)
-        {
-            InitialCatalog = database
-        };
-        if (!string.IsNullOrWhiteSpace(server))
-        {
-            builder.DataSource = server;
-        }
-
-        _logger.LogDebug("Resolved tenant database TenantId={TenantId} Database={Database}", tenantId, database);
-        return BuildInfo(tenantId, builder.ConnectionString, readOnlyOverride: null);
     }
 
     private async Task<(string? Server, string Database)> ReadCatalogAsync(
@@ -183,7 +158,7 @@ internal sealed class SqlTenantConnectionResolver : ITenantConnectionResolver, I
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
-            throw new InvalidOperationException($"Tenant '{tenantId}' has no active database.");
+            throw new InvalidOperationException($"Tenant '{tenantId}' has no active database in Catalog.");
         }
 
         var server = reader.IsDBNull(0) ? null : reader.GetString(0);

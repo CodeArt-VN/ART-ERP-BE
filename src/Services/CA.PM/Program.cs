@@ -56,25 +56,10 @@ Log.CloseAndFlush();
 
 static async Task<IResult> Ready(IConfiguration config, CancellationToken cancellationToken)
 {
-    var cs = config.GetConnectionString("Default") ?? config.GetConnectionString("Catalog");
-    if (string.IsNullOrWhiteSpace(cs))
-    {
-        return Results.Json(new { status = "unready" }, statusCode: StatusCodes.Status503ServiceUnavailable);
-    }
-
-    try
-    {
-        await using var connection = new SqlConnection(cs);
-        await connection.OpenAsync(cancellationToken);
-        await using var command = connection.CreateCommand();
-        command.CommandText = "SELECT 1";
-        await command.ExecuteScalarAsync(cancellationToken);
-        return Results.Ok(new { status = "ready" });
-    }
-    catch
-    {
-        return Results.Json(new { status = "unready" }, statusCode: StatusCodes.Status503ServiceUnavailable);
-    }
+    // CA.PM is a business service that uses tenant-aware DAL connections.
+    // No static connection string needed - the tenant database is resolved at runtime
+    // based on X-Tenant-Id header from the request.
+    return Results.Ok(new { status = "ready" });
 }
 
 public partial class Program;

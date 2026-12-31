@@ -4,8 +4,8 @@ using Microsoft.Extensions.Configuration;
 namespace CA.DAL;
 
 /// <summary>
-/// Resolves <see cref="ITenantContext.TenantId"/> from <c>X-Tenant-Id</c>,
-/// then legacy <c>TenantId</c>, then <c>Tenant:DefaultId</c> for local hosts.
+/// Resolves <see cref="ITenantContext.TenantId"/> from <c>X-Tenant-Id</c> or <c>TenantId</c> header.
+/// No default tenant - missing or invalid tenant header throws error.
 /// </summary>
 public sealed class RequestTenantContext : ITenantContext
 {
@@ -17,7 +17,7 @@ public sealed class RequestTenantContext : ITenantContext
 
     /// <summary>Creates the tenant context for the current request.</summary>
     /// <param name="accessor">Current HTTP context accessor.</param>
-    /// <param name="configuration">Configuration holding <c>Tenant:DefaultId</c>.</param>
+    /// <param name="configuration">Application configuration (not used for tenant resolution).</param>
     public RequestTenantContext(IHttpContextAccessor accessor, IConfiguration configuration)
     {
         RequestAborted = accessor.HttpContext?.RequestAborted ?? CancellationToken.None;
@@ -28,20 +28,12 @@ public sealed class RequestTenantContext : ITenantContext
             header = headers?[LegacyHeaderName].FirstOrDefault();
         }
 
-        if (!string.IsNullOrWhiteSpace(header))
+        if (string.IsNullOrWhiteSpace(header))
         {
-            TenantId = header.Trim();
-            return;
+            throw new InvalidOperationException("X-Tenant-Id header is required.");
         }
 
-        var fallback = configuration["Tenant:DefaultId"];
-        if (!string.IsNullOrWhiteSpace(fallback))
-        {
-            TenantId = fallback.Trim();
-            return;
-        }
-
-        throw new InvalidOperationException("TenantId is required.");
+        TenantId = header.Trim();
     }
 
     /// <inheritdoc />
