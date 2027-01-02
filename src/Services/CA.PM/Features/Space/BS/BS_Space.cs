@@ -77,20 +77,21 @@ public static partial class BS_Space
             }
         }
 
-        if (TryGetArray(save.Body, "SpaceStatus", out var statuses))
+        foreach (var item in EnumerateNested(save.Body, "SpaceStatus"))
         {
-            foreach (var item in statuses.EnumerateArray())
+            if (item.ValueKind != JsonValueKind.Object) return "SpaceStatus must be a list of objects.";
+
+            var status = item.Deserialize<SpaceStatusDto>(JsonOptions) ?? new SpaceStatusDto();
+            if (status.Id > 0)
             {
-                if (item.ValueKind != JsonValueKind.Object) return "SpaceStatus must be a list of objects.";
-                var status = item.Deserialize<SpaceStatusDto>(JsonOptions) ?? new SpaceStatusDto();
-                if (string.IsNullOrWhiteSpace(status.Type)) status.Type = "Open";
-                var error = BS_SpaceStatus.Validate(new CrudSaveContext<SpaceStatusDto>
-                {
-                    Context = save.Context,
-                    Changes = CrudChanges<SpaceStatusDto>.ForInsert(status)
-                });
-                if (error is not null) return error;
+                if (HasEmptySent(item, "Code")) return "Code is required.";
+                if (HasEmptySent(item, "Name")) return "Name is required.";
+                if (HasEmptySent(item, "Type")) return "Type is required.";
+                continue;
             }
+
+            if (string.IsNullOrWhiteSpace(status.Code)) return "Code is required.";
+            if (string.IsNullOrWhiteSpace(status.Name)) return "Name is required.";
         }
 
         return null;
@@ -119,28 +120,23 @@ public static partial class BS_Space
         var spaceId = save.Item.Id;
         var user = save.Context.User;
 
-        if (TryGetArray(save.Body, "DeletedSpaceStatus", out var deleted))
+        var ids = EnumerateNested(save.Body, "DeletedSpaceStatus")
+            .Select(ReadId)
+            .Where(id => id > 0)
+            .Distinct()
+            .ToArray();
+        if (ids.Length > 0)
         {
-            var ids = deleted.EnumerateArray()
-                .Select(ReadId)
-                .Where(id => id > 0)
-                .Distinct()
-                .ToArray();
-            if (ids.Length > 0)
-            {
-                await db.ExecuteAsync(
-                    """
-                    UPDATE dbo.tbl_PM_SpaceStatus
-                    SET IsDeleted = 1, ModifiedBy = @User, ModifiedDate = @Now
-                    WHERE IsDeleted = 0 AND IDSpace = @IDSpace AND Id IN @Ids
-                    """,
-                    new { User = user, Now = DateTime.Now, IDSpace = spaceId, Ids = ids }, ct);
-            }
+            await db.ExecuteAsync(
+                """
+                UPDATE dbo.tbl_PM_SpaceStatus
+                SET IsDeleted = 1, ModifiedBy = @User, ModifiedDate = @Now
+                WHERE IsDeleted = 0 AND IDSpace = @IDSpace AND Id IN @Ids
+                """,
+                new { User = user, Now = DateTime.Now, IDSpace = spaceId, Ids = ids }, ct);
         }
 
-        if (!TryGetArray(save.Body, "SpaceStatus", out var statuses)) return;
-
-        foreach (var item in statuses.EnumerateArray())
+        foreach (var item in EnumerateNested(save.Body, "SpaceStatus"))
         {
             if (item.ValueKind != JsonValueKind.Object) continue;
 
@@ -164,16 +160,40 @@ public static partial class BS_Space
         }
     }
 
-    private static bool TryGetArray(JsonElement body, string name, out JsonElement array)
+    /// <summary>Yields nested SpaceStatus or DeletedSpaceStatus items from an array or object payload.</summary>
+    /// <param name="body">Request body.</param>
+    /// <param name="name">Field name.</param>
+    /// <returns>Nested items.</returns>
+    private static IEnumerable<JsonElement> EnumerateNested(JsonElement body, string name)
     {
-        array = default;
-        if (body.ValueKind != JsonValueKind.Object) return false;
+        if (body.ValueKind != JsonValueKind.Object) yield break;
         foreach (var property in body.EnumerateObject())
         {
             if (!property.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) continue;
-            if (property.Value.ValueKind != JsonValueKind.Array) return false;
-            array = property.Value;
-            return true;
+            if (property.Value.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in property.Value.EnumerateArray()) yield return item;
+            }
+            else if (property.Value.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var child in property.Value.EnumerateObject()) yield return child.Value;
+            }
+
+            yield break;
+        }
+    }
+
+    /// <summary>Returns true when the body sent the field and its value is blank.</summary>
+    /// <param name="item">Nested status object.</param>
+    /// <param name="name">Field name.</param>
+    /// <returns>True when the sent field is empty.</returns>
+    private static bool HasEmptySent(JsonElement item, string name)
+    {
+        foreach (var property in item.EnumerateObject())
+        {
+            if (!property.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) continue;
+            return property.Value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined
+                || (property.Value.ValueKind == JsonValueKind.String && string.IsNullOrWhiteSpace(property.Value.GetString()));
         }
 
         return false;
