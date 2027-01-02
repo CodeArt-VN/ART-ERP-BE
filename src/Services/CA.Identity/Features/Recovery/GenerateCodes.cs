@@ -1,4 +1,5 @@
 using CA.Identity.Infrastructure;
+using Microsoft.AspNetCore.Mvc;
 
 namespace CA.Identity.Features.Recovery;
 
@@ -21,7 +22,12 @@ public static class GenerateCodes
         => app.MapPost("/api/v1/Identity/Mfa/Recovery/Generate", Handle)
             .RequireAuthorization()
             .WithTags("Recovery")
-            .WithSummary("Generate recovery codes");
+            .WithSummary("Generate recovery codes")
+            .Produces<GenerateCodesResponse>()
+            .Produces<ProblemDetails>(StatusCodes.Status400BadRequest)
+            .Produces<ProblemDetails>(StatusCodes.Status401Unauthorized)
+            .Produces<ProblemDetails>(StatusCodes.Status403Forbidden)
+            .Produces<ProblemDetails>(StatusCodes.Status409Conflict);
 
     /// <summary>Replaces the caller's recovery codes and returns the new codes once.</summary>
     /// <param name="request">Generation options.</param>
@@ -65,6 +71,6 @@ public static class GenerateCodes
         }
 
         var tokens = await auth.StartSessionAsync(user, current.Context.Methods, AuthLevels.MultiFactor, ct);
-        return AuthResults.Ok(auth.Http, new { codes, tokens });
+        return AuthResults.Ok(auth.Http, new GenerateCodesResponse(codes, tokens));
     }
 }

@@ -11,7 +11,9 @@ public static class User_Get
         => app.MapGet("/api/v1/Identity/User/{id}", Handle)
             .RequireAuthorization()
             .WithTags("User")
-            .WithSummary("Get user");
+            .WithSummary("Get user")
+            .Produces<UserDto>()
+            .Produces(StatusCodes.Status404NotFound);
 
     /// <summary>Returns one user.</summary>
     /// <param name="id">User identifier.</param>

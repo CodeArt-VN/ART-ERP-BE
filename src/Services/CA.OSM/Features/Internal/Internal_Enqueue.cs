@@ -2,6 +2,7 @@ using CA.DAL;
 using CA.OSM.Contracts;
 using CA.OSM.Infrastructure;
 using CA.OSM.Infrastructure.Helpers;
+using CA.OSM.Features.Shared;
 using Microsoft.Extensions.Options;
 
 namespace CA.OSM.Features.Internal;
@@ -17,7 +18,7 @@ public static class Internal_Enqueue
             .WithTags("Internal")
             .WithSummary("Enqueue a campaign")
             .Produces<EnqueueAccepted>(StatusCodes.Status202Accepted)
-            .Produces(StatusCodes.Status400BadRequest)
+            .Produces<ErrorDetail>(StatusCodes.Status400BadRequest)
             .Produces(StatusCodes.Status401Unauthorized);
 
     /// <summary>Stores the campaign and returns immediately.</summary>
@@ -43,7 +44,7 @@ public static class Internal_Enqueue
         var actor = http.Request.Headers["X-Service-Id"].FirstOrDefault() ?? SqlHelpers.ActorOf(http.User);
         var (accepted, error) = await BS_Internal.Enqueue(db, options, request, actor, tenantId, ct);
         return accepted is null
-            ? Results.BadRequest(new { detail = error })
+            ? Results.BadRequest(new ErrorDetail { Detail = error })
             : Results.Accepted($"/api/v1/OSM/Campaign/{accepted.CampaignId}/progress", accepted);
     }
 }

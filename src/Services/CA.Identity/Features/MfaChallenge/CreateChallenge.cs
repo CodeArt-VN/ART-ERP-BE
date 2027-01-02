@@ -1,4 +1,5 @@
 using CA.Identity.Infrastructure;
+using Microsoft.AspNetCore.Mvc;
 
 namespace CA.Identity.Features.MfaChallenge;
 
@@ -34,7 +35,13 @@ public static class CreateChallenge
         => app.MapPost("/api/v1/Identity/Mfa/Challenge/Create", Handle)
             .AllowAnonymous()
             .WithTags("MfaChallenge")
-            .WithSummary("Create an MFA challenge");
+            .WithSummary("Create an MFA challenge")
+            .Produces<ChallengeCreateResponse>()
+            .Produces<ProblemDetails>(StatusCodes.Status400BadRequest)
+            .Produces<ProblemDetails>(StatusCodes.Status401Unauthorized)
+            .Produces<ProblemDetails>(StatusCodes.Status403Forbidden)
+            .Produces<ProblemDetails>(StatusCodes.Status429TooManyRequests)
+            .Produces<ProblemDetails>(StatusCodes.Status503ServiceUnavailable);
 
     /// <summary>Creates a challenge for the selected factor of a pre-auth session.</summary>
     /// <param name="request">Challenge request.</param>

@@ -4,30 +4,20 @@ using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 using CA.DAL;
 
-namespace CA.Identity.Features.Permission;
+namespace CA.Identity.Features.FeatureAPI;
 
-/// <summary>Row of <c>dbo.tbl_ID_Permission</c>.</summary>
-[Table("dbo.tbl_ID_Permission")]
-public partial class PermissionDto
+/// <summary>Row of <c>dbo.tbl_ID_FeatureAPI</c>.</summary>
+[Table("dbo.tbl_ID_FeatureAPI")]
+public partial class FeatureAPIDto
 {
     /// <summary>Id.</summary>
     public int Id { get; set; }
 
-    /// <summary>Code.</summary>
-    [Required, MaxLength(128)]
-    public string Code { get; set; } = string.Empty;
+    /// <summary>IDFeature.</summary>
+    public int IDFeature { get; set; }
 
-    /// <summary>Name.</summary>
-    [Required, MaxLength(256)]
-    public string Name { get; set; } = string.Empty;
-
-    /// <summary>Module.</summary>
-    [Required, MaxLength(64)]
-    public string Module { get; set; } = string.Empty;
-
-    /// <summary>Description.</summary>
-    [MaxLength(512)]
-    public string? Description { get; set; }
+    /// <summary>IDAPICollection.</summary>
+    public int IDAPICollection { get; set; }
 
     /// <summary>CreatedBy.</summary>
     [MaxLength(256)]

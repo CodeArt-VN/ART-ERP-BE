@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using CA.Identity.Infrastructure;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.SqlClient;
 
 namespace CA.Identity.Features.MfaEnrollment;
@@ -49,7 +50,12 @@ public static class FinishWebAuthn
         => app.MapPost("/api/v1/Identity/Mfa/Enrollment/WebAuthn/Finish", Handle)
             .AllowAnonymous()
             .WithTags("MfaEnrollment")
-            .WithSummary("Finish passkey registration");
+            .WithSummary("Finish passkey registration")
+            .Produces<EnrollmentCompleteResponse>()
+            .Produces<ProblemDetails>(StatusCodes.Status400BadRequest)
+            .Produces<ProblemDetails>(StatusCodes.Status401Unauthorized)
+            .Produces<ProblemDetails>(StatusCodes.Status403Forbidden)
+            .Produces<ProblemDetails>(StatusCodes.Status409Conflict);
 
     /// <summary>Verifies the attestation and stores the passkey.</summary>
     /// <param name="request">Registration response.</param>

@@ -1,4 +1,5 @@
 using CA.Identity.Infrastructure;
+using Microsoft.AspNetCore.Mvc;
 
 namespace CA.Identity.Features.Auth;
 
@@ -27,7 +28,10 @@ public static class Logout
         => app.MapPost("/api/v1/Identity/Auth/Logout", Handle)
             .RequireAuthorization()
             .WithTags("Auth")
-            .WithSummary("Sign out");
+            .WithSummary("Sign out")
+            .Produces(StatusCodes.Status204NoContent)
+            .Produces<ProblemDetails>(StatusCodes.Status400BadRequest)
+            .Produces<ProblemDetails>(StatusCodes.Status401Unauthorized);
 
     /// <summary>Revokes the session of the caller.</summary>
     /// <param name="request">Logout options.</param>

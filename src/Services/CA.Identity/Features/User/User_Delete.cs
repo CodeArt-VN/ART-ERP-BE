@@ -12,7 +12,10 @@ public static class User_Delete
         => app.MapDelete("/api/v1/Identity/User/{id}", Handle)
             .RequireAuthorization()
             .WithTags("User")
-            .WithSummary("Delete user");
+            .WithSummary("Delete user")
+            .Produces(StatusCodes.Status204NoContent)
+            .Produces<ErrorDetailResponse>(StatusCodes.Status400BadRequest)
+            .Produces(StatusCodes.Status404NotFound);
 
     /// <summary>Soft-deletes a user.</summary>
     /// <param name="id">User identifier.</param>
@@ -30,6 +33,6 @@ public static class User_Delete
         var actor = http.User.Identity?.Name ?? "system";
         var error = await BS_User.Delete(db, id, actorId, actor, ct);
         if (error == "User was not found.") return Results.NotFound();
-        return error is not null ? Results.BadRequest(new { detail = error }) : Results.NoContent();
+        return error is not null ? Results.BadRequest(new ErrorDetailResponse(error)) : Results.NoContent();
     }
 }

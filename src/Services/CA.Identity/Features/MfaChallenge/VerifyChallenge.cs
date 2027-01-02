@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using CA.Identity.Infrastructure;
+using Microsoft.AspNetCore.Mvc;
 
 namespace CA.Identity.Features.MfaChallenge;
 
@@ -66,11 +67,20 @@ public static class VerifyChallenge
         app.MapPost("/api/v1/Identity/Mfa/Challenge/Verify", Handle)
             .AllowAnonymous()
             .WithTags("MfaChallenge")
-            .WithSummary("Verify an MFA challenge");
+            .WithSummary("Verify an MFA challenge")
+            .Produces<TokenResponse>()
+            .Produces<ChallengePendingResponse>(StatusCodes.Status202Accepted)
+            .Produces<ProblemDetails>(StatusCodes.Status400BadRequest)
+            .Produces<ProblemDetails>(StatusCodes.Status401Unauthorized)
+            .Produces<ProblemDetails>(StatusCodes.Status403Forbidden);
         app.MapPost("/api/v1/Identity/Mfa/Challenge/Push/Respond", HandlePush)
             .AllowAnonymous()
             .WithTags("MfaChallenge")
-            .WithSummary("Answer a push challenge from a bound device");
+            .WithSummary("Answer a push challenge from a bound device")
+            .Produces<PushRespondResponse>()
+            .Produces<ProblemDetails>(StatusCodes.Status400BadRequest)
+            .Produces<ProblemDetails>(StatusCodes.Status401Unauthorized)
+            .Produces<ProblemDetails>(StatusCodes.Status409Conflict);
     }
 
     /// <summary>Verifies the answer and issues tokens for the login or step-up session.</summary>
@@ -131,6 +141,6 @@ public static class VerifyChallenge
 
         await auth.AuditAsync(user.Id, "PushResponded", approved ? "Success" : "Failure", ct,
             approved ? null : request.Deny ? "Denied" : "NumberMismatch", MfaFactorType.Push, factorId, challenge.Ref);
-        return AuthResults.Ok(auth.Http, new { status = status.ToString().ToLowerInvariant() });
+        return AuthResults.Ok(auth.Http, new PushRespondResponse(status.ToString().ToLowerInvariant()));
     }
 }

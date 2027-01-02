@@ -1,4 +1,5 @@
 using CA.Identity.Infrastructure;
+using Microsoft.AspNetCore.Mvc;
 using Challenge = CA.Identity.Infrastructure.MfaChallenge;
 
 namespace CA.Identity.Features.Auth;
@@ -36,7 +37,12 @@ public static class Login
         => app.MapPost("/api/v1/Identity/Auth/Login", Handle)
             .AllowAnonymous()
             .WithTags("Auth")
-            .WithSummary("Sign in");
+            .WithSummary("Sign in")
+            .Produces<LoginResponse>()
+            .Produces<ProblemDetails>(StatusCodes.Status400BadRequest)
+            .Produces<ProblemDetails>(StatusCodes.Status401Unauthorized)
+            .Produces<ProblemDetails>(StatusCodes.Status429TooManyRequests)
+            .Produces<ProblemDetails>(StatusCodes.Status503ServiceUnavailable);
 
     /// <summary>Verifies the password and returns either tokens or a pre-auth MFA session.</summary>
     /// <param name="request">Credentials.</param>
@@ -67,18 +73,18 @@ public static class Login
         }
 
         var factors = await auth.GetActiveFactorsAsync(user.Id, ct);
-        if (factors.Count == 0 && !user.RequiresMfa)
-        {
-            var tokens = await auth.StartSessionAsync(user, [AuthMethods.Password], AuthLevels.SingleFactor, ct);
-            await auth.AuditAsync(user.Id, "Login", "Success", ct);
-            return AuthResults.Ok(auth.Http, new { mfaRequired = false, enrollmentRequired = false, tokens });
-        }
-
         if (factors.Count > 0 && await auth.UseTrustedDeviceAsync(user, request.TrustedDeviceToken, ct))
         {
-            var tokens = await auth.StartSessionAsync(user, [AuthMethods.Password, "device", AuthMethods.MultiFactor], AuthLevels.MultiFactor, ct);
+            var trustedTokens = await auth.StartSessionAsync(user, [AuthMethods.Password, "device", AuthMethods.MultiFactor], AuthLevels.MultiFactor, ct);
             await auth.AuditAsync(user.Id, "Login", "Success", ct, "TrustedDevice");
-            return AuthResults.Ok(auth.Http, new { mfaRequired = false, enrollmentRequired = false, tokens });
+            return AuthResults.Ok(auth.Http, new LoginResponse(false, false, trustedTokens));
+        }
+
+        var tokens = await auth.StartSessionAsync(user, [AuthMethods.Password], AuthLevels.SingleFactor, ct);
+        if (factors.Count == 0 && !user.RequiresMfa)
+        {
+            await auth.AuditAsync(user.Id, "Login", "Success", ct);
+            return AuthResults.Ok(auth.Http, new LoginResponse(false, false, tokens));
         }
 
         var enrollmentRequired = factors.Count == 0;
@@ -104,15 +110,8 @@ public static class Login
             MaxAttempts = auth.MaxAttempts * 2
         };
         await auth.Challenges.CreateAsync(preAuth, ct);
-        await auth.AuditAsync(user.Id, "PreAuthStarted", "Info", ct, enrollmentRequired ? "EnrollmentRequired" : null, challengeRef: preAuth.Ref);
+        await auth.AuditAsync(user.Id, "Login", "Success", ct, enrollmentRequired ? "EnrollmentRequired" : "MfaPending", challengeRef: preAuth.Ref);
 
-        return AuthResults.Ok(auth.Http, new
-        {
-            mfaRequired = true,
-            enrollmentRequired,
-            preAuthToken = preAuth.Id,
-            expiresAt = preAuth.ExpiresAt,
-            factors = options
-        });
+        return AuthResults.Ok(auth.Http, new LoginResponse(true, enrollmentRequired, tokens, preAuth.Id, preAuth.ExpiresAt, options));
     }
 }

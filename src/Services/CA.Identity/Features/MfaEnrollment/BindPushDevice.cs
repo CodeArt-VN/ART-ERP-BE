@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using CA.Identity.Infrastructure;
+using Microsoft.AspNetCore.Mvc;
 
 namespace CA.Identity.Features.MfaEnrollment;
 
@@ -40,7 +41,13 @@ public static class BindPushDevice
         => app.MapPost("/api/v1/Identity/Mfa/Enrollment/Push", Handle)
             .AllowAnonymous()
             .WithTags("MfaEnrollment")
-            .WithSummary("Bind a push MFA device");
+            .WithSummary("Bind a push MFA device")
+            .Produces<PushEnrollmentCompleteResponse>()
+            .Produces<ProblemDetails>(StatusCodes.Status400BadRequest)
+            .Produces<ProblemDetails>(StatusCodes.Status401Unauthorized)
+            .Produces<ProblemDetails>(StatusCodes.Status403Forbidden)
+            .Produces<ProblemDetails>(StatusCodes.Status409Conflict)
+            .Produces<ProblemDetails>(StatusCodes.Status503ServiceUnavailable);
 
     /// <summary>Stores the encrypted push token and returns the device secret used to answer challenges.</summary>
     /// <param name="request">Device data.</param>
@@ -121,7 +128,7 @@ public static class BindPushDevice
         }
 
         return await auth.CompleteEnrollmentAsync(caller, MfaFactorType.Push,
-            new { id = factorId, type = nameof(MfaFactorType.Push), displayName, provider = provider.ToString(), deviceId, deviceSecret }, ct);
+            new PushEnrolledFactor(factorId, nameof(MfaFactorType.Push), displayName, provider.ToString(), deviceId, deviceSecret), ct);
     }
 
     private static bool TryParseProvider(string? value, out PushProvider provider)

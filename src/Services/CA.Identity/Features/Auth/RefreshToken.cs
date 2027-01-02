@@ -1,5 +1,6 @@
 using CA.DAL;
 using CA.Identity.Infrastructure;
+using Microsoft.AspNetCore.Mvc;
 
 namespace CA.Identity.Features.Auth;
 
@@ -27,7 +28,10 @@ public static class RefreshToken
         => app.MapPost("/api/v1/Identity/Auth/RefreshToken", Handle)
             .AllowAnonymous()
             .WithTags("Auth")
-            .WithSummary("Refresh tokens");
+            .WithSummary("Refresh tokens")
+            .Produces<TokenResponse>()
+            .Produces<ProblemDetails>(StatusCodes.Status400BadRequest)
+            .Produces<ProblemDetails>(StatusCodes.Status401Unauthorized);
 
     /// <summary>Consumes a refresh token and issues a new token pair.</summary>
     /// <param name="request">Refresh token.</param>
@@ -79,14 +83,6 @@ public static class RefreshToken
 
         var user = await auth.FindUserAsync(row.UserId, ct);
         if (user is not { IsActive: true } || user.IsLockedOut(auth.Now) || user.SecurityStamp != row.SecurityStamp)
-        {
-            await auth.RevokeSessionAsync(row.SessionId, ct);
-            await tx.CommitAsync(ct);
-            return invalid;
-        }
-
-        if (row.Acr == AuthLevels.SingleFactor
-            && (user.RequiresMfa || (await auth.GetActiveFactorsAsync(user.Id, ct)).Count > 0))
         {
             await auth.RevokeSessionAsync(row.SessionId, ct);
             await tx.CommitAsync(ct);

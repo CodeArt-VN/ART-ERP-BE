@@ -1,4 +1,5 @@
 using CA.Identity.Infrastructure;
+using Microsoft.AspNetCore.Mvc;
 using Challenge = CA.Identity.Infrastructure.MfaChallenge;
 
 namespace CA.Identity.Features.Recovery;
@@ -32,7 +33,10 @@ public static class ConsumeCode
         => app.MapPost("/api/v1/Identity/Mfa/Recovery/Consume", Handle)
             .AllowAnonymous()
             .WithTags("Recovery")
-            .WithSummary("Use a recovery code");
+            .WithSummary("Use a recovery code")
+            .Produces<TokenResponse>()
+            .Produces<ProblemDetails>(StatusCodes.Status400BadRequest)
+            .Produces<ProblemDetails>(StatusCodes.Status401Unauthorized);
 
     /// <summary>Consumes one recovery code in a transaction and issues tokens.</summary>
     /// <param name="request">Recovery code.</param>

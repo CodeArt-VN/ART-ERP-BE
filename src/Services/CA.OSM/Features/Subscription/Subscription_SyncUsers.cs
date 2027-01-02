@@ -1,5 +1,6 @@
 using CA.DAL;
 using CA.OSM.Infrastructure;
+using CA.OSM.Features.Shared;
 
 namespace CA.OSM.Features.Subscription;
 
@@ -13,7 +14,8 @@ public static class Subscription_SyncUsers
             .RequireAuthorization(OsmAccess.AdminPolicy)
             .WithTags("Subscription")
             .WithSummary("Sync user contact snapshots")
-            .Produces<AffectedResponse>();
+            .Produces<AffectedResponse>()
+            .Produces<ErrorDetail>(StatusCodes.Status400BadRequest);
 
     /// <summary>Upserts up to 10000 user snapshots.</summary>
     /// <param name="request">Snapshots.</param>
@@ -28,6 +30,6 @@ public static class Subscription_SyncUsers
     private static async Task<IResult> Handle(SyncUsersRequest request, IDataAccess db, CancellationToken ct)
     {
         var (affected, error) = await BS_Subscription.SyncUsers(db, request, ct);
-        return error is null ? Results.Ok(new AffectedResponse(affected)) : Results.BadRequest(new { detail = error });
+        return error is null ? Results.Ok(new AffectedResponse(affected)) : Results.BadRequest(new ErrorDetail { Detail = error });
     }
 }

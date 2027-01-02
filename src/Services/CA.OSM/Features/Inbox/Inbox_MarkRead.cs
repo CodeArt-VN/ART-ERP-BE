@@ -1,5 +1,6 @@
 using CA.DAL;
 using CA.OSM.Infrastructure.Helpers;
+using CA.OSM.Features.Shared;
 
 namespace CA.OSM.Features.Inbox;
 
@@ -13,7 +14,8 @@ public static class Inbox_MarkRead
             .RequireAuthorization()
             .WithTags("Inbox")
             .WithSummary("Mark notifications read")
-            .Produces<MarkReadResponse>();
+            .Produces<MarkReadResponse>()
+            .Produces<ErrorDetail>(StatusCodes.Status400BadRequest);
 
     /// <summary>Marks one item or every item up to a watermark.</summary>
     /// <param name="request">Target.</param>
@@ -30,6 +32,6 @@ public static class Inbox_MarkRead
     {
         if (SqlHelpers.UserIdOf(http.User) is not { } userId) return Results.Unauthorized();
         var (updated, error) = await BS_Inbox.MarkRead(db, userId, request, ct);
-        return error is null ? Results.Ok(new MarkReadResponse(updated)) : Results.BadRequest(new { detail = error });
+        return error is null ? Results.Ok(new MarkReadResponse(updated)) : Results.BadRequest(new ErrorDetail { Detail = error });
     }
 }

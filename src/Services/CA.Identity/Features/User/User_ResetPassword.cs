@@ -12,7 +12,10 @@ public static class User_ResetPassword
         => app.MapPost("/api/v1/Identity/User/{id}/reset-password", Handle)
             .RequireAuthorization()
             .WithTags("User")
-            .WithSummary("Reset password");
+            .WithSummary("Reset password")
+            .Produces(StatusCodes.Status204NoContent)
+            .Produces<ErrorDetailResponse>(StatusCodes.Status400BadRequest)
+            .Produces(StatusCodes.Status404NotFound);
 
     /// <summary>Sets a new password and revokes sessions.</summary>
     /// <param name="id">User identifier.</param>
@@ -29,6 +32,6 @@ public static class User_ResetPassword
     {
         var error = await BS_User.ResetPassword(db, policy, id, request.Password, ct);
         if (error == "User was not found.") return Results.NotFound();
-        return error is not null ? Results.BadRequest(new { detail = error }) : Results.NoContent();
+        return error is not null ? Results.BadRequest(new ErrorDetailResponse(error)) : Results.NoContent();
     }
 }

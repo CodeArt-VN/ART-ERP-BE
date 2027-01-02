@@ -1,5 +1,6 @@
 using CA.DAL;
 using CA.OSM.Infrastructure.Helpers;
+using CA.OSM.Features.Shared;
 
 namespace CA.OSM.Features.Subscription;
 
@@ -13,7 +14,8 @@ public static class Subscription_UpsertDevice
             .RequireAuthorization()
             .WithTags("Subscription")
             .WithSummary("Register or revoke a push device")
-            .Produces<DeviceResponse>();
+            .Produces<DeviceResponse>()
+            .Produces<ErrorDetail>(StatusCodes.Status400BadRequest);
 
     /// <summary>Upserts a device token for the current user.</summary>
     /// <param name="request">Device data.</param>
@@ -30,6 +32,6 @@ public static class Subscription_UpsertDevice
     {
         if (SqlHelpers.UserIdOf(http.User) is not { } userId) return Results.Unauthorized();
         var (device, error) = await BS_Subscription.UpsertDevice(db, userId, request, ct);
-        return device is null ? Results.BadRequest(new { detail = error }) : Results.Ok(device);
+        return device is null ? Results.BadRequest(new ErrorDetail { Detail = error }) : Results.Ok(device);
     }
 }

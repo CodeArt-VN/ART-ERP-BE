@@ -1,5 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
+using CA.Identity.Features.MfaChallenge;
+using CA.Identity.Features.MfaEnrollment;
 
 namespace CA.Identity.Infrastructure;
 
@@ -235,39 +237,36 @@ internal sealed class MfaChallengeService
         await _auth.AuditAsync(user.Id, session is null ? "ChallengeCreated" : "StepUpStarted", "Info", ct,
             factorType: type, factorId: factor?.Id, challengeRef: challenge.Ref);
 
-        object? webAuthn = null;
+        WebAuthnRequestOptions? webAuthn = null;
         if (ceremony is not null)
         {
-            webAuthn = new
-            {
-                challenge = WebAuthnHelper.Encode(ceremony.Challenge),
-                rpId = ceremony.RpId,
-                timeout = (int)lifetime.TotalMilliseconds,
-                userVerification = _webAuthn.RequireUserVerification ? "required" : "preferred",
-                allowCredentials = factors
+            webAuthn = new WebAuthnRequestOptions(
+                WebAuthnHelper.Encode(ceremony.Challenge),
+                ceremony.RpId,
+                (int)lifetime.TotalMilliseconds,
+                _webAuthn.RequireUserVerification ? "required" : "preferred",
+                factors
                     .Where(f => f.Type == MfaFactorType.WebAuthn && f.RpId == ceremony.RpId && (factorId is null || f.Id == factorId))
                     .Select(Descriptor)
-                    .ToArray()
-            };
+                    .ToArray());
         }
 
-        return AuthResults.Ok(_auth.Http, new
-        {
-            challengeId = id,
-            factorType = type.ToString(),
-            expiresAt = expires,
-            hint = type == MfaFactorType.EmailOtp ? MaskEmail(factor!.Destination) : null,
-            matchingNumber = challenge.Push?.MatchingNumber,
-            webAuthn
-        });
+        return AuthResults.Ok(_auth.Http, new ChallengeCreateResponse(
+            id,
+            type.ToString(),
+            expires,
+            type == MfaFactorType.EmailOtp ? MaskEmail(factor!.Destination) : null,
+            challenge.Push?.MatchingNumber,
+            webAuthn));
     }
 
-    public static object Descriptor(MfaFactor factor) => new
-    {
-        type = "public-key",
-        id = WebAuthnHelper.Encode(factor.CredentialId!),
-        transports = string.IsNullOrEmpty(factor.Transports) ? [] : factor.Transports.Split(',')
-    };
+    /// <summary>Builds the public-key descriptor of a stored passkey.</summary>
+    /// <param name="factor">WebAuthn factor.</param>
+    /// <returns>The credential descriptor.</returns>
+    public static WebAuthnCredentialDescriptor Descriptor(MfaFactor factor) => new(
+        "public-key",
+        WebAuthnHelper.Encode(factor.CredentialId!),
+        string.IsNullOrEmpty(factor.Transports) ? [] : factor.Transports.Split(','));
 
     public async Task<bool> DeliveryThrottledAsync(string userId, CancellationToken ct)
     {
@@ -354,7 +353,7 @@ internal sealed class MfaChallengeService
             switch (challenge.Push?.Status)
             {
                 case PushChallengeStatus.Pending:
-                    return Results.Json(new { status = "pending", expiresAt = challenge.ExpiresAt }, statusCode: StatusCodes.Status202Accepted);
+                    return Results.Json(new ChallengePendingResponse("pending", challenge.ExpiresAt), statusCode: StatusCodes.Status202Accepted);
                 case PushChallengeStatus.Approved:
                     if (factorId is null || await _auth.GetFactorAsync(user.Id, factorId.Value, "Active", ct) is null)
                     {

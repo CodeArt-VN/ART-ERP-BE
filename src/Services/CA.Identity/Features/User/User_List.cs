@@ -11,7 +11,8 @@ public static class User_List
         => app.MapGet("/api/v1/Identity/User", Handle)
             .RequireAuthorization()
             .WithTags("User")
-            .WithSummary("List users");
+            .WithSummary("List users")
+            .Produces<IReadOnlyList<UserDto>>();
 
     /// <summary>Returns users of the current tenant.</summary>
     /// <param name="db">Data access.</param>

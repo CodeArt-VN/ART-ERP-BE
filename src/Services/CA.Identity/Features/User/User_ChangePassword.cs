@@ -13,7 +13,9 @@ public static class User_ChangePassword
         => app.MapPost("/api/v1/Identity/User/change-password", Handle)
             .RequireAuthorization()
             .WithTags("User")
-            .WithSummary("Change password");
+            .WithSummary("Change password")
+            .Produces(StatusCodes.Status204NoContent)
+            .Produces<ErrorDetailResponse>(StatusCodes.Status400BadRequest);
 
     /// <summary>Verifies the current password and stores a new hash.</summary>
     /// <param name="request">Old and new passwords.</param>
@@ -31,6 +33,6 @@ public static class User_ChangePassword
         var userId = http.User.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? http.User.FindFirst("sub")?.Value;
         if (string.IsNullOrEmpty(userId)) return Results.Unauthorized();
         var error = await BS_User.ChangePassword(db, policy, userId, request.OldPassword, request.NewPassword, ct);
-        return error is not null ? Results.BadRequest(new { detail = error }) : Results.NoContent();
+        return error is not null ? Results.BadRequest(new ErrorDetailResponse(error)) : Results.NoContent();
     }
 }

@@ -85,10 +85,6 @@ public static class CaMonitorExtensions
                 {
                     tracing.AddOtlpExporter(options => options.Endpoint = new Uri(otlpEndpoint));
                 }
-                else if (builder.Environment.IsDevelopment())
-                {
-                    tracing.AddConsoleExporter();
-                }
             })
             .WithMetrics(metrics =>
             {
@@ -96,9 +92,9 @@ public static class CaMonitorExtensions
                     .AddAspNetCoreInstrumentation()
                     .AddHttpClientInstrumentation();
 
-                if (builder.Environment.IsDevelopment() && string.IsNullOrWhiteSpace(otlpEndpoint))
+                if (!string.IsNullOrWhiteSpace(otlpEndpoint))
                 {
-                    metrics.AddConsoleExporter();
+                    metrics.AddOtlpExporter(options => options.Endpoint = new Uri(otlpEndpoint));
                 }
             });
 

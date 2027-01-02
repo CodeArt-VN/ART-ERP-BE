@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using CA.Identity.Infrastructure;
+using Microsoft.AspNetCore.Mvc;
 using Challenge = CA.Identity.Infrastructure.MfaChallenge;
 
 namespace CA.Identity.Features.MfaEnrollment;
@@ -33,7 +34,12 @@ public static class EnrollTotp
         => app.MapPost("/api/v1/Identity/Mfa/Enrollment/Totp", Handle)
             .AllowAnonymous()
             .WithTags("MfaEnrollment")
-            .WithSummary("Start TOTP enrollment");
+            .WithSummary("Start TOTP enrollment")
+            .Produces<EnrollTotpResponse>()
+            .Produces<ProblemDetails>(StatusCodes.Status400BadRequest)
+            .Produces<ProblemDetails>(StatusCodes.Status401Unauthorized)
+            .Produces<ProblemDetails>(StatusCodes.Status403Forbidden)
+            .Produces<ProblemDetails>(StatusCodes.Status409Conflict);
 
     /// <summary>Creates a pending TOTP factor and returns its provisioning data.</summary>
     /// <param name="request">Enrollment request.</param>
@@ -87,14 +93,12 @@ public static class EnrollTotp
             await auth.AuditAsync(user.Id, "EnrollmentStarted", "Info", ct, factorType: MfaFactorType.Totp, factorId: factorId, challengeRef: challenge.Ref);
 
             var issuer = configuration["Mfa:Totp:Issuer"] is { Length: > 0 } label ? label : "ART-ERP";
-            return AuthResults.Ok(auth.Http, new
-            {
-                challengeId = challenge.Id,
+            return AuthResults.Ok(auth.Http, new EnrollTotpResponse(
+                challenge.Id,
                 factorId,
-                secret = TotpHelper.ToBase32(secret),
-                otpAuthUri = TotpHelper.BuildOtpAuthUri(secret, issuer, user.UserName),
-                expiresAt = challenge.ExpiresAt
-            });
+                TotpHelper.ToBase32(secret),
+                TotpHelper.BuildOtpAuthUri(secret, issuer, user.UserName),
+                challenge.ExpiresAt));
         }
         finally
         {

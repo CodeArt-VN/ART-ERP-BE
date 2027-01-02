@@ -1,6 +1,7 @@
 using CA.DAL;
 using CA.OSM.Infrastructure;
 using CA.OSM.Infrastructure.Helpers;
+using CA.OSM.Features.Shared;
 
 namespace CA.OSM.Features.Campaign;
 
@@ -15,7 +16,7 @@ public static class Campaign_Control
             .WithTags("Campaign")
             .WithSummary("Pause, resume or stop a campaign")
             .Produces<ControlResponse>()
-            .Produces(StatusCodes.Status400BadRequest)
+            .Produces<ErrorDetail>(StatusCodes.Status400BadRequest)
             .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status403Forbidden)
             .Produces(StatusCodes.Status404NotFound);
@@ -49,7 +50,7 @@ public static class Campaign_Control
         {
             StatusCodes.Status200OK => Results.Ok(result),
             StatusCodes.Status404NotFound => Results.NotFound(),
-            _ => Results.BadRequest(new { detail = error })
+            _ => Results.BadRequest(new ErrorDetail { Detail = error })
         };
     }
 }

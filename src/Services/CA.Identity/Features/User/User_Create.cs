@@ -12,7 +12,9 @@ public static class User_Create
         => app.MapPost("/api/v1/Identity/User", Handle)
             .RequireAuthorization()
             .WithTags("User")
-            .WithSummary("Create user");
+            .WithSummary("Create user")
+            .Produces<UserDto>(StatusCodes.Status201Created)
+            .Produces<ErrorDetailResponse>(StatusCodes.Status400BadRequest);
 
     /// <summary>Creates a user from the request body.</summary>
     /// <param name="request">Create payload.</param>
@@ -29,6 +31,6 @@ public static class User_Create
     {
         var actor = http.User.Identity?.Name ?? "system";
         var (error, user) = await BS_User.Create(db, policy, request, actor, ct);
-        return error is not null ? Results.BadRequest(new { detail = error }) : Results.Created($"/api/v1/Identity/User/{user!.Id}", user);
+        return error is not null ? Results.BadRequest(new ErrorDetailResponse(error)) : Results.Created($"/api/v1/Identity/User/{user!.Id}", user);
     }
 }

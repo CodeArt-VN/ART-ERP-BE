@@ -5,6 +5,7 @@ using System.Threading.RateLimiting;
 using CA.DAL;
 using CA.Identity.Infrastructure;
 using CA.Identity.Middleware;
+using CA.Identity.Features.Auth;
 using CA.Monitor;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
@@ -27,6 +28,11 @@ builder.Services.AddExceptionHandler<ProblemDetailsExceptionHandler>();
 builder.Services.AddCaDal();
 builder.Services.AddArtErpAuth(builder.Configuration);
 builder.Services.AddMfa(builder.Configuration);
+builder.Services.ConfigureHttpJsonOptions(options =>
+{
+    options.SerializerOptions.PropertyNamingPolicy = null;
+    options.SerializerOptions.PropertyNameCaseInsensitive = true;
+});
 
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
     ?? [];
@@ -186,9 +192,9 @@ app.UseAuthentication();
 app.UseRateLimiter();
 app.UseAuthorization();
 
-app.MapGet("/health/live", Live).AllowAnonymous().DisableRateLimiting();
-app.MapGet("/health", Live).AllowAnonymous().DisableRateLimiting();
-app.MapGet("/health/ready", Ready).AllowAnonymous().DisableRateLimiting();
+app.MapGet("/health/live", Live).AllowAnonymous().DisableRateLimiting().Produces<HealthStatusResponse>();
+app.MapGet("/health", Live).AllowAnonymous().DisableRateLimiting().Produces<HealthStatusResponse>();
+app.MapGet("/health/ready", Ready).AllowAnonymous().DisableRateLimiting().Produces<HealthStatusResponse>();
 
 MapFeatures(app);
 app.MapCrudFeatures(typeof(Program).Assembly, "CA.Identity.Features", "/api/v1/Identity");
@@ -201,7 +207,7 @@ Log.CloseAndFlush();
 
 /// <summary>Reports that the Identity service is ready to accept requests.</summary>
 /// <returns>A readiness response.</returns>
-static IResult Ready() => Results.Ok(new { status = "ready" });
+static IResult Ready() => Results.Ok(new HealthStatusResponse("ready"));
 
 /// <summary>Entry point of the Identity service.</summary>
 public partial class Program
@@ -235,5 +241,5 @@ public partial class Program
     /// <summary>Reports that the Identity service process is running.</summary>
     /// <returns>A liveness response.</returns>
     /// <response code="200">The service is alive.</response>
-    private static IResult Live() => Results.Ok(new { status = "live" });
+    private static IResult Live() => Results.Ok(new HealthStatusResponse("live"));
 }

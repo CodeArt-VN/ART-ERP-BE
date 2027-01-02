@@ -1,6 +1,7 @@
 using CA.DAL;
 using CA.OSM.Contracts;
 using CA.OSM.Features.Subscription;
+using CA.OSM.Features.Shared;
 
 namespace CA.OSM.Features.Internal;
 
@@ -14,7 +15,8 @@ public static class Internal_UserSync
             .AllowAnonymous()
             .WithTags("Internal")
             .WithSummary("Sync user contact snapshots")
-            .Produces<AffectedResponse>();
+            .Produces<AffectedResponse>()
+            .Produces<ErrorDetail>(StatusCodes.Status400BadRequest);
 
     /// <summary>Upserts subscriber snapshots.</summary>
     /// <param name="users">User snapshots.</param>
@@ -29,6 +31,6 @@ public static class Internal_UserSync
     private static async Task<IResult> Handle(IReadOnlyList<UserSyncEvent> users, IDataAccess db, CancellationToken ct)
     {
         var (affected, error) = await BS_Internal.UserSync(db, users, ct);
-        return error is null ? Results.Ok(new AffectedResponse(affected)) : Results.BadRequest(new { detail = error });
+        return error is null ? Results.Ok(new AffectedResponse(affected)) : Results.BadRequest(new ErrorDetail { Detail = error });
     }
 }

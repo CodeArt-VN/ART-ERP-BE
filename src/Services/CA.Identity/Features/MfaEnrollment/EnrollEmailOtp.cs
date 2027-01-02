@@ -1,5 +1,6 @@
 using System.Net.Mail;
 using CA.Identity.Infrastructure;
+using Microsoft.AspNetCore.Mvc;
 
 namespace CA.Identity.Features.MfaEnrollment;
 
@@ -55,11 +56,22 @@ public static class EnrollEmailOtp
         app.MapPost("/api/v1/Identity/Mfa/Enrollment/EmailOtp", Handle)
             .AllowAnonymous()
             .WithTags("MfaEnrollment")
-            .WithSummary("Start email OTP enrollment");
+            .WithSummary("Start email OTP enrollment")
+            .Produces<EnrollEmailOtpResponse>()
+            .Produces<ProblemDetails>(StatusCodes.Status400BadRequest)
+            .Produces<ProblemDetails>(StatusCodes.Status401Unauthorized)
+            .Produces<ProblemDetails>(StatusCodes.Status403Forbidden)
+            .Produces<ProblemDetails>(StatusCodes.Status409Conflict)
+            .Produces<ProblemDetails>(StatusCodes.Status503ServiceUnavailable);
         app.MapPost("/api/v1/Identity/Mfa/Enrollment/EmailOtp/Confirm", HandleConfirm)
             .AllowAnonymous()
             .WithTags("MfaEnrollment")
-            .WithSummary("Confirm email OTP enrollment");
+            .WithSummary("Confirm email OTP enrollment")
+            .Produces<EnrollmentCompleteResponse>()
+            .Produces<ProblemDetails>(StatusCodes.Status400BadRequest)
+            .Produces<ProblemDetails>(StatusCodes.Status401Unauthorized)
+            .Produces<ProblemDetails>(StatusCodes.Status403Forbidden)
+            .Produces<ProblemDetails>(StatusCodes.Status409Conflict);
     }
 
     /// <summary>Creates a pending email factor and sends a confirmation code.</summary>
@@ -128,13 +140,11 @@ public static class EnrollEmailOtp
             return AuthResults.Unavailable("The verification code could not be delivered.");
         }
 
-        return AuthResults.Ok(auth.Http, new
-        {
-            challengeId = challenge.Id,
+        return AuthResults.Ok(auth.Http, new EnrollEmailOtpResponse(
+            challenge.Id,
             factorId,
-            hint = MfaChallengeService.MaskEmail(email),
-            expiresAt = challenge.ExpiresAt
-        });
+            MfaChallengeService.MaskEmail(email),
+            challenge.ExpiresAt));
     }
 
     /// <summary>Verifies the emailed code and activates the email factor.</summary>

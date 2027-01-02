@@ -1,4 +1,5 @@
 using CA.Identity.Infrastructure;
+using Microsoft.AspNetCore.Mvc;
 
 namespace CA.Identity.Features.MfaChallenge;
 
@@ -27,7 +28,11 @@ public static class StepUp
         => app.MapPost("/api/v1/Identity/Mfa/Challenge/StepUp", Handle)
             .RequireAuthorization()
             .WithTags("MfaChallenge")
-            .WithSummary("Start step-up authentication");
+            .WithSummary("Start step-up authentication")
+            .Produces<StepUpResponse>()
+            .Produces<ProblemDetails>(StatusCodes.Status400BadRequest)
+            .Produces<ProblemDetails>(StatusCodes.Status401Unauthorized)
+            .Produces<ProblemDetails>(StatusCodes.Status403Forbidden);
 
     /// <summary>Lists available factors or creates a step-up challenge bound to the current session.</summary>
     /// <param name="request">Step-up request.</param>
@@ -53,7 +58,7 @@ public static class StepUp
 
         if (request.FactorType is null)
         {
-            return AuthResults.Ok(auth.Http, new { factors = await mfa.OptionsAsync(current.User, factors, ct) });
+            return AuthResults.Ok(auth.Http, new StepUpFactorsResponse(await mfa.OptionsAsync(current.User, factors, ct)));
         }
 
         MfaChallengeService.TryParseFactor(request.FactorType, out var type);

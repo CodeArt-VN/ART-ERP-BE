@@ -1,4 +1,5 @@
 using CA.DAL;
+using CA.OSM.Features.Shared;
 
 namespace CA.OSM.Features.Subscription;
 
@@ -12,7 +13,8 @@ public static class Subscription_GetDeviceEndpoints
             .AllowAnonymous()
             .WithTags("Subscription")
             .WithSummary("List active device endpoints")
-            .Produces<DeviceDispatchPage>();
+            .Produces<DeviceDispatchPage>()
+            .Produces<ErrorDetail>(StatusCodes.Status400BadRequest);
 
     /// <summary>Returns active devices of one user.</summary>
     /// <param name="db">Data access.</param>
@@ -27,6 +29,6 @@ public static class Subscription_GetDeviceEndpoints
     private static async Task<IResult> Handle(IDataAccess db, string? userKey, CancellationToken ct)
     {
         var (page, error) = await BS_Subscription.GetDeviceEndpoints(db, userKey, ct);
-        return error is null ? Results.Ok(page) : Results.BadRequest(new { detail = error });
+        return error is null ? Results.Ok(page) : Results.BadRequest(new ErrorDetail { Detail = error });
     }
 }

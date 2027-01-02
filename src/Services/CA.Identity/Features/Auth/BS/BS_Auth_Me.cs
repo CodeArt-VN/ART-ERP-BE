@@ -3,7 +3,7 @@ using CA.Identity.Infrastructure;
 
 namespace CA.Identity.Features.Auth;
 
-/// <summary>Loads the signed-in user with roles and permissions.</summary>
+/// <summary>Loads the signed-in user with roles.</summary>
 public static partial class BS_Auth
 {
     /// <summary>Returns the current user profile.</summary>
@@ -22,26 +22,20 @@ public static partial class BS_Auth
             new { Id = userId }, ct, role: DbRole.ReadOnly);
         if (user is null) return null;
 
-        var grants = await db.QueryCachedAsync<MeGrant>(
-            SqlHelpers.PermissionCachePrefix + userId,
+        var roles = await db.QueryAsync<string>(
             """
-            SELECT r.Code AS RoleCode, p.Code AS PermissionCode
+            SELECT DISTINCT r.Code
             FROM dbo.tbl_ID_UserRole ur
             INNER JOIN dbo.tbl_ID_Role r
                 ON r.Id = ur.RoleId AND r.IsDeleted = 0
-            LEFT JOIN dbo.tbl_ID_RolePermission rp
-                ON rp.RoleId = r.Id AND rp.IsDeleted = 0
-            LEFT JOIN dbo.tbl_ID_Permission p
-                ON p.Id = rp.PermissionId AND p.IsDeleted = 0
             WHERE ur.UserId = @UserId AND ur.IsDeleted = 0
             """,
             new { UserId = userId },
-            role: DbRole.ReadOnly,
-            cancellationToken: ct);
+            cancellationToken: ct,
+            role: DbRole.ReadOnly);
 
-        var roles = grants.Select(g => g.RoleCode).Where(c => !string.IsNullOrEmpty(c)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        var permissions = grants.Select(g => g.PermissionCode).OfType<string>().Where(c => c.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        return new MeResponse(user.Id, user.UserName, user.Email, user.FullName, roles, permissions);
+        var roleCodes = roles.Where(c => !string.IsNullOrEmpty(c)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        return new MeResponse(user.Id, user.UserName, user.Email, user.FullName, roleCodes);
     }
 
     private sealed class MeUser
@@ -50,11 +44,5 @@ public static partial class BS_Auth
         public string UserName { get; set; } = string.Empty;
         public string? Email { get; set; }
         public string? FullName { get; set; }
-    }
-
-    private sealed class MeGrant
-    {
-        public string RoleCode { get; set; } = string.Empty;
-        public string? PermissionCode { get; set; }
     }
 }

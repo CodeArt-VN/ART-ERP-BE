@@ -11,7 +11,10 @@ public static class User_Update
         => app.MapPut("/api/v1/Identity/User/{id}", Handle)
             .RequireAuthorization()
             .WithTags("User")
-            .WithSummary("Update user");
+            .WithSummary("Update user")
+            .Produces(StatusCodes.Status204NoContent)
+            .Produces<ErrorDetailResponse>(StatusCodes.Status400BadRequest)
+            .Produces(StatusCodes.Status404NotFound);
 
     /// <summary>Updates the sent fields of a user.</summary>
     /// <param name="id">User identifier.</param>
@@ -29,6 +32,6 @@ public static class User_Update
         var actor = http.User.Identity?.Name ?? "system";
         var error = await BS_User.Update(db, id, request, actor, ct);
         if (error == "User was not found.") return Results.NotFound();
-        return error is not null ? Results.BadRequest(new { detail = error }) : Results.NoContent();
+        return error is not null ? Results.BadRequest(new ErrorDetailResponse(error)) : Results.NoContent();
     }
 }

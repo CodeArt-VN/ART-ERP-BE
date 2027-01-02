@@ -1,5 +1,6 @@
 using CA.DAL;
 using CA.OSM.Contracts;
+using CA.OSM.Features.Shared;
 
 namespace CA.OSM.Features.Internal;
 
@@ -13,7 +14,8 @@ public static class Internal_InAppInbox
             .AllowAnonymous()
             .WithTags("Internal")
             .WithSummary("Write in-app inbox rows")
-            .Produces<InAppInboxAccepted>();
+            .Produces<InAppInboxAccepted>()
+            .Produces<ErrorDetail>(StatusCodes.Status400BadRequest);
 
     /// <summary>Inserts inbox rows idempotently.</summary>
     /// <param name="items">Inbox rows.</param>
@@ -28,6 +30,6 @@ public static class Internal_InAppInbox
     private static async Task<IResult> Handle(IReadOnlyList<InAppInboxWrite> items, IDataAccess db, CancellationToken ct)
     {
         var (accepted, error) = await BS_Internal.WriteInAppInbox(db, items, ct);
-        return accepted is null ? Results.BadRequest(new { detail = error }) : Results.Ok(accepted);
+        return accepted is null ? Results.BadRequest(new ErrorDetail { Detail = error }) : Results.Ok(accepted);
     }
 }

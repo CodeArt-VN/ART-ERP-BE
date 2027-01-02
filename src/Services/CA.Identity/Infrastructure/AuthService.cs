@@ -477,7 +477,9 @@ internal sealed class AuthService
         }
 
         var tokens = await StartSessionAsync(caller.User, WithFactor(methods, type), AuthLevels.MultiFactor, ct);
-        return AuthResults.Ok(Http, new { factor = data, tokens });
+        return data is Features.MfaEnrollment.PushEnrolledFactor push
+            ? AuthResults.Ok(Http, new Features.MfaEnrollment.PushEnrollmentCompleteResponse(push, tokens))
+            : AuthResults.Ok(Http, new Features.MfaEnrollment.EnrollmentCompleteResponse((FactorOption)data, tokens));
     }
 
     public static IReadOnlyList<string> WithFactor(IEnumerable<string> methods, MfaFactorType type, params string[] extra)

@@ -1,4 +1,7 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using CA.DAL;
+using CA.PM.Features.SpaceStatus;
 using CA.PM.Features.Workspace;
 using AsyncTask = System.Threading.Tasks.Task;
 
@@ -7,12 +10,48 @@ namespace CA.PM.Features.Space;
 /// <summary>Business rules for spaces.</summary>
 public static partial class BS_Space
 {
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        NumberHandling = JsonNumberHandling.AllowReadingFromString
+    };
+
     /// <summary>CRUD hooks for spaces.</summary>
     public static readonly CrudHooks<SpaceDto> Hooks = new()
     {
+        AfterLoad = AfterLoad,
         BeforeSave = BeforeSave,
-        Validate = Validate
+        Validate = Validate,
+        AfterSave = AfterSave
     };
+
+    /// <summary>Attaches non-deleted space statuses, ordered by Sort.</summary>
+    /// <param name="ctx">Request context.</param>
+    /// <param name="rows">Spaces loaded for the response.</param>
+    /// <returns>A task that completes when statuses are attached.</returns>
+    public static async AsyncTask AfterLoad(CrudContext ctx, IReadOnlyList<SpaceDto> rows)
+    {
+        var ids = rows.Select(r => r.Id).Where(id => id > 0).Distinct().ToArray();
+        if (ids.Length == 0) return;
+
+        var statuses = await ctx.Db.QueryAsync<SpaceStatusDto>(
+            """
+            SELECT * FROM dbo.tbl_PM_SpaceStatus
+            WHERE IsDeleted = 0 AND IDSpace IN @Ids
+            ORDER BY Sort, Id
+            """,
+            new { Ids = ids }, ctx.CancellationToken);
+
+        var bySpace = statuses
+            .Where(s => s.IDSpace is int)
+            .GroupBy(s => s.IDSpace!.Value)
+            .ToDictionary(g => g.Key, g => g.ToList());
+
+        foreach (var space in rows)
+        {
+            space.SpaceStatus = bySpace.TryGetValue(space.Id, out var list) ? list : [];
+        }
+    }
 
     /// <summary>Validates a space before saving.</summary>
     /// <param name="save">Save context.</param>
@@ -38,6 +77,22 @@ public static partial class BS_Space
             }
         }
 
+        if (TryGetArray(save.Body, "SpaceStatus", out var statuses))
+        {
+            foreach (var item in statuses.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.Object) return "SpaceStatus must be a list of objects.";
+                var status = item.Deserialize<SpaceStatusDto>(JsonOptions) ?? new SpaceStatusDto();
+                if (string.IsNullOrWhiteSpace(status.Type)) status.Type = "Open";
+                var error = BS_SpaceStatus.Validate(new CrudSaveContext<SpaceStatusDto>
+                {
+                    Context = save.Context,
+                    Changes = CrudChanges<SpaceStatusDto>.ForInsert(status)
+                });
+                if (error is not null) return error;
+            }
+        }
+
         return null;
     }
 
@@ -53,4 +108,83 @@ public static partial class BS_Space
         if (!changes.Has(nameof(SpaceDto.IsPrivate))) space.IsPrivate = false;
         return AsyncTask.CompletedTask;
     }
+
+    /// <summary>Saves nested SpaceStatus rows and soft-deletes DeletedSpaceStatus ids.</summary>
+    /// <param name="save">Save context.</param>
+    /// <returns>A task that completes when nested statuses are written.</returns>
+    public static async AsyncTask AfterSave(CrudSaveContext<SpaceDto> save)
+    {
+        var db = save.Context.Db;
+        var ct = save.Context.CancellationToken;
+        var spaceId = save.Item.Id;
+        var user = save.Context.User;
+
+        if (TryGetArray(save.Body, "DeletedSpaceStatus", out var deleted))
+        {
+            var ids = deleted.EnumerateArray()
+                .Select(ReadId)
+                .Where(id => id > 0)
+                .Distinct()
+                .ToArray();
+            if (ids.Length > 0)
+            {
+                await db.ExecuteAsync(
+                    """
+                    UPDATE dbo.tbl_PM_SpaceStatus
+                    SET IsDeleted = 1, ModifiedBy = @User, ModifiedDate = @Now
+                    WHERE IsDeleted = 0 AND IDSpace = @IDSpace AND Id IN @Ids
+                    """,
+                    new { User = user, Now = DateTime.Now, IDSpace = spaceId, Ids = ids }, ct);
+            }
+        }
+
+        if (!TryGetArray(save.Body, "SpaceStatus", out var statuses)) return;
+
+        foreach (var item in statuses.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object) continue;
+
+            var status = item.Deserialize<SpaceStatusDto>(JsonOptions) ?? new SpaceStatusDto();
+            status.IDSpace = spaceId;
+            if (string.IsNullOrWhiteSpace(status.Type)) status.Type = "Open";
+
+            if (status.Id > 0)
+            {
+                var existing = await db.GetByIdAsync<SpaceStatusDto>(status.Id, cancellationToken: ct);
+                if (existing is null || existing.IsDeleted || existing.IDSpace != spaceId)
+                {
+                    throw new CrudException("Line not found!");
+                }
+
+                await db.PatchAsync(status.Id, CrudChanges<SpaceStatusDto>.ForPatch(existing, item), user, cancellationToken: ct);
+                continue;
+            }
+
+            await db.InsertAsync(CrudChanges<SpaceStatusDto>.ForInsert(status), user, cancellationToken: ct);
+        }
+    }
+
+    private static bool TryGetArray(JsonElement body, string name, out JsonElement array)
+    {
+        array = default;
+        if (body.ValueKind != JsonValueKind.Object) return false;
+        foreach (var property in body.EnumerateObject())
+        {
+            if (!property.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) continue;
+            if (property.Value.ValueKind != JsonValueKind.Array) return false;
+            array = property.Value;
+            return true;
+        }
+
+        return false;
+    }
+
+    private static int ReadId(JsonElement value) => value.ValueKind switch
+    {
+        JsonValueKind.Number when value.TryGetInt32(out var id) => id,
+        JsonValueKind.String when int.TryParse(value.GetString(), out var id) => id,
+        JsonValueKind.Object when value.TryGetProperty("Id", out var nested) || value.TryGetProperty("id", out nested)
+            => ReadId(nested),
+        _ => 0
+    };
 }

@@ -1,4 +1,5 @@
 using CA.Identity.Infrastructure;
+using Microsoft.AspNetCore.Mvc;
 
 namespace CA.Identity.Features.MfaEnrollment;
 
@@ -33,7 +34,12 @@ public static class ConfirmTotp
         => app.MapPost("/api/v1/Identity/Mfa/Enrollment/Totp/Confirm", Handle)
             .AllowAnonymous()
             .WithTags("MfaEnrollment")
-            .WithSummary("Confirm TOTP enrollment");
+            .WithSummary("Confirm TOTP enrollment")
+            .Produces<EnrollmentCompleteResponse>()
+            .Produces<ProblemDetails>(StatusCodes.Status400BadRequest)
+            .Produces<ProblemDetails>(StatusCodes.Status401Unauthorized)
+            .Produces<ProblemDetails>(StatusCodes.Status403Forbidden)
+            .Produces<ProblemDetails>(StatusCodes.Status409Conflict);
 
     /// <summary>Verifies the first TOTP code and activates the factor.</summary>
     /// <param name="request">Confirmation request.</param>

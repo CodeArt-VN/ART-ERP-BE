@@ -12,7 +12,10 @@ public static class User_AssignRoles
         => app.MapPost("/api/v1/Identity/User/{id}/roles", Handle)
             .RequireAuthorization()
             .WithTags("User")
-            .WithSummary("Assign roles");
+            .WithSummary("Assign roles")
+            .Produces(StatusCodes.Status204NoContent)
+            .Produces<ErrorDetailResponse>(StatusCodes.Status400BadRequest)
+            .Produces(StatusCodes.Status404NotFound);
 
     /// <summary>Replaces the roles of a user.</summary>
     /// <param name="id">User identifier.</param>
@@ -29,6 +32,6 @@ public static class User_AssignRoles
     {
         var error = await BS_User.AssignRoles(db, id, request.Ids ?? [], http.User.Identity?.Name ?? "system", ct);
         if (error == "User was not found.") return Results.NotFound();
-        return error is not null ? Results.BadRequest(new { detail = error }) : Results.NoContent();
+        return error is not null ? Results.BadRequest(new ErrorDetailResponse(error)) : Results.NoContent();
     }
 }

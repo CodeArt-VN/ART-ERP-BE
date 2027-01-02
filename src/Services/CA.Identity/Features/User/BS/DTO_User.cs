@@ -94,6 +94,10 @@ public sealed record UserWriteRequest(
     public override string ToString() => $"UserWriteRequest {{ UserName = {UserName} }}";
 }
 
+/// <summary>Validation or business error returned by custom user and role actions.</summary>
+/// <param name="Detail">Human-readable error message.</param>
+public sealed record ErrorDetailResponse(string Detail);
+
 /// <summary>Password payload for reset and change.</summary>
 /// <param name="Password">New password.</param>
 /// <param name="OldPassword">Current password, required for self-service change.</param>

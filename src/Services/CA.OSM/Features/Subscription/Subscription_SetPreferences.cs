@@ -1,5 +1,6 @@
 using CA.DAL;
 using CA.OSM.Infrastructure.Helpers;
+using CA.OSM.Features.Shared;
 
 namespace CA.OSM.Features.Subscription;
 
@@ -13,7 +14,8 @@ public static class Subscription_SetPreferences
             .RequireAuthorization()
             .WithTags("Subscription")
             .WithSummary("Set notification preferences")
-            .Produces(StatusCodes.Status204NoContent);
+            .Produces(StatusCodes.Status204NoContent)
+            .Produces<ErrorDetail>(StatusCodes.Status400BadRequest);
 
     /// <summary>Enables or disables category and channel combinations.</summary>
     /// <param name="request">Changes.</param>
@@ -30,6 +32,6 @@ public static class Subscription_SetPreferences
     {
         if (SqlHelpers.UserIdOf(http.User) is not { } userId) return Results.Unauthorized();
         var error = await BS_Subscription.SetPreferences(db, userId, request, ct);
-        return error is null ? Results.NoContent() : Results.BadRequest(new { detail = error });
+        return error is null ? Results.NoContent() : Results.BadRequest(new ErrorDetail { Detail = error });
     }
 }

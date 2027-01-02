@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using CA.Identity.Infrastructure;
+using Microsoft.AspNetCore.Mvc;
 
 namespace CA.Identity.Features.MfaEnrollment;
 
@@ -32,7 +33,12 @@ public static class BeginWebAuthn
         => app.MapPost("/api/v1/Identity/Mfa/Enrollment/WebAuthn/Begin", Handle)
             .AllowAnonymous()
             .WithTags("MfaEnrollment")
-            .WithSummary("Begin passkey registration");
+            .WithSummary("Begin passkey registration")
+            .Produces<BeginWebAuthnResponse>()
+            .Produces<ProblemDetails>(StatusCodes.Status400BadRequest)
+            .Produces<ProblemDetails>(StatusCodes.Status401Unauthorized)
+            .Produces<ProblemDetails>(StatusCodes.Status403Forbidden)
+            .Produces<ProblemDetails>(StatusCodes.Status409Conflict);
 
     /// <summary>Creates WebAuthn creation options for an allowed tenant origin.</summary>
     /// <param name="request">Registration request.</param>
@@ -68,29 +74,20 @@ public static class BeginWebAuthn
         await auth.Challenges.CreateAsync(challenge, ct);
         await auth.AuditAsync(user.Id, "EnrollmentStarted", "Info", ct, factorType: MfaFactorType.WebAuthn, challengeRef: challenge.Ref);
 
-        return AuthResults.Ok(auth.Http, new
-        {
-            challengeId = challenge.Id,
-            expiresAt = challenge.ExpiresAt,
-            publicKey = new
-            {
-                challenge = WebAuthnHelper.Encode(ceremony.Challenge),
-                rp = new { id = ceremony.RpId, name = webAuthn.RpName },
-                user = new { id = WebAuthnHelper.Encode(userHandle), name = user.UserName, displayName = user.UserName },
-                pubKeyCredParams = new[]
-                {
-                    new { type = "public-key", alg = WebAuthnHelper.Es256 },
-                    new { type = "public-key", alg = WebAuthnHelper.Rs256 }
-                },
-                timeout = (int)(challenge.ExpiresAt - challenge.CreatedAt).TotalMilliseconds,
-                attestation = "none",
-                authenticatorSelection = new
-                {
-                    residentKey = "preferred",
-                    userVerification = webAuthn.RequireUserVerification ? "required" : "preferred"
-                },
-                excludeCredentials = existing.Where(f => f.RpId == ceremony.RpId).Select(MfaChallengeService.Descriptor).ToArray()
-            }
-        });
+        return AuthResults.Ok(auth.Http, new BeginWebAuthnResponse(
+            challenge.Id,
+            challenge.ExpiresAt,
+            new WebAuthnCreationOptions(
+                WebAuthnHelper.Encode(ceremony.Challenge),
+                new WebAuthnRpEntity(ceremony.RpId, webAuthn.RpName),
+                new WebAuthnUserEntity(WebAuthnHelper.Encode(userHandle), user.UserName, user.UserName),
+                [
+                    new WebAuthnPubKeyCredParam("public-key", WebAuthnHelper.Es256),
+                    new WebAuthnPubKeyCredParam("public-key", WebAuthnHelper.Rs256)
+                ],
+                (int)(challenge.ExpiresAt - challenge.CreatedAt).TotalMilliseconds,
+                "none",
+                new WebAuthnAuthenticatorSelection("preferred", webAuthn.RequireUserVerification ? "required" : "preferred"),
+                existing.Where(f => f.RpId == ceremony.RpId).Select(MfaChallengeService.Descriptor).ToArray())));
     }
 }
